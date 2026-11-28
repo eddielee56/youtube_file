@@ -3,13 +3,13 @@
   "title": "Chase → Virgin Atlantic｜轉點加碼40%",
   "program": "Chase Ultimate Rewards → Virgin Atlantic Flying Club",
   "video": {
-    "repo_path": "previews/chase_virgin_40_preview_2026/AutoRender_V2_READY_FOR_REVIEW.mp4",
-    "raw_url": "https://raw.githubusercontent.com/eddielee56/youtube_file/f6dff285b21f2018d47189f77e82d93e4b82dc3b/previews/chase_virgin_40_preview_2026/AutoRender_V2_READY_FOR_REVIEW.mp4",
-    "duration_s": 65.5,
+    "repo_path": "previews/chase_virgin_40_preview_2026/chase_virgin_40_zh_names_INTERNAL_PREVIEW.mp4",
+    "raw_url": "https://raw.githubusercontent.com/eddielee56/youtube_file/41db4da641b0db8fe34257ae5dc4f70383b8de32/previews/chase_virgin_40_preview_2026/chase_virgin_40_zh_names_INTERNAL_PREVIEW.mp4",
+    "duration_s": 67.9,
     "width": 540,
     "height": 960,
-    "version": "sha256:ff9fea259032459e7ec689ebb1ccde1d4ce5c8c94c30e013e5bcd0a65464bd36",
-    "commit_sha": "f6dff285b21f2018d47189f77e82d93e4b82dc3b"
+    "version": "sha256:b56bb2d77a546bb3491aa0655e126aca80a455128843f4e54103cdaa2df16855",
+    "commit_sha": "41db4da641b0db8fe34257ae5dc4f70383b8de32"
   },
   "facts": {
     "headline": "1,000 UR 可換1,400 Virgin Points，轉點加碼40%。",
@@ -60,12 +60,12 @@
       "note": "待 Muse 審核"
     }
   },
-  "status": "returned",
+  "status": "pending",
   "decision": {
-    "result": "returned",
-    "by": "LEE",
-    "at": "2026-11-28T12:45:22.644Z",
-    "note": "Chase要發音出來, Virgin(維珍航空), 這樣比較容易懂"
+    "result": "pending",
+    "by": null,
+    "at": null,
+    "note": "等待 Muse 審核頁決定"
   },
   "publication_approved": false
 }
