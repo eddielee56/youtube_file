@@ -3,13 +3,13 @@
   "title": "Chase → Virgin Atlantic｜轉點加碼40%",
   "program": "Chase Ultimate Rewards → Virgin Atlantic Flying Club",
   "video": {
-    "repo_path": "previews/chase_virgin_40_preview_2026/AutoRender_V21_DEMO_VOICE_NOT_FOR_PUBLISHING.mp4",
-    "raw_url": "https://raw.githubusercontent.com/eddielee56/youtube_file/d3a9faeb394bf09a7941712da14b6dba549c8b36/previews/chase_virgin_40_preview_2026/AutoRender_V21_DEMO_VOICE_NOT_FOR_PUBLISHING.mp4",
+    "repo_path": "previews/chase_virgin_40_preview_2026/AutoRender_V2_READY_FOR_REVIEW.mp4",
+    "raw_url": "https://raw.githubusercontent.com/eddielee56/youtube_file/f6dff285b21f2018d47189f77e82d93e4b82dc3b/previews/chase_virgin_40_preview_2026/AutoRender_V2_READY_FOR_REVIEW.mp4",
     "duration_s": 65.5,
     "width": 540,
     "height": 960,
-    "version": "sha256:76784217d228fe3a2b9276b78f002c80bde0a17fbbce1dceb42dd8d7d469166e",
-    "commit_sha": "d3a9faeb394bf09a7941712da14b6dba549c8b36"
+    "version": "sha256:ff9fea259032459e7ec689ebb1ccde1d4ce5c8c94c30e013e5bcd0a65464bd36",
+    "commit_sha": "f6dff285b21f2018d47189f77e82d93e4b82dc3b"
   },
   "facts": {
     "headline": "1,000 UR 可換1,400 Virgin Points，轉點加碼40%。",
@@ -18,7 +18,7 @@
     "deadline": "美東時間2026年11月16日00:00至12月30日23:59，須於期間內完成轉點。",
     "caveat": "轉點不可逆，無法轉回 UR；加成點數於轉點完成後7天內入帳。",
     "source_url": "https://www.chase.com/personal/credit-cards/ultimate-rewards",
-    "checked_at": "2026-11-27",
+    "checked_at": "2026-11-28",
     "valid_until": "2026-12-30"
   },
   "evidence": [
@@ -60,12 +60,12 @@
       "note": "待 Muse 審核"
     }
   },
-  "status": "approved",
+  "status": "pending",
   "decision": {
-    "result": "approved",
-    "by": "LEE",
-    "at": "2026-11-28T05:33:06.254Z",
-    "note": "重渲染版 d3a9fae 內部試播審核通過，尚未核准發布。"
+    "result": "pending",
+    "by": null,
+    "at": null,
+    "note": "等待 Muse 審核頁決定"
   },
   "publication_approved": false
 }
