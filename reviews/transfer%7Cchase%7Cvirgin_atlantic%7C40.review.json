@@ -4,12 +4,12 @@
   "program": "Chase Ultimate Rewards → Virgin Atlantic Flying Club",
   "video": {
     "repo_path": "previews/chase_virgin_40_preview_2026/AutoRender_V21_DEMO_VOICE_NOT_FOR_PUBLISHING.mp4",
-    "raw_url": "https://raw.githubusercontent.com/eddielee56/youtube_file/ad8518b302091517c51742b881a13f927389477f/previews/chase_virgin_40_preview_2026/AutoRender_V21_DEMO_VOICE_NOT_FOR_PUBLISHING.mp4",
-    "duration_s": 64.0,
+    "raw_url": "https://raw.githubusercontent.com/eddielee56/youtube_file/d3a9faeb394bf09a7941712da14b6dba549c8b36/previews/chase_virgin_40_preview_2026/AutoRender_V21_DEMO_VOICE_NOT_FOR_PUBLISHING.mp4",
+    "duration_s": 65.5,
     "width": 540,
     "height": 960,
-    "version": "sha256:07a6246bb7dd18db88607b2e45d8771491b2e0a93ff6013af34ec3e371eff31b",
-    "commit_sha": "ad8518b302091517c51742b881a13f927389477f"
+    "version": "sha256:76784217d228fe3a2b9276b78f002c80bde0a17fbbce1dceb42dd8d7d469166e",
+    "commit_sha": "d3a9faeb394bf09a7941712da14b6dba549c8b36"
   },
   "facts": {
     "headline": "1,000 UR 可換1,400 Virgin Points，轉點加碼40%。",
@@ -60,12 +60,12 @@
       "note": "待 Muse 審核"
     }
   },
-  "status": "returned",
+  "status": "pending",
   "decision": {
-    "result": "returned",
-    "by": "LEE",
-    "at": "2026-11-28T03:31:32.112Z",
-    "note": "修改"
+    "result": "pending",
+    "by": null,
+    "at": null,
+    "note": "等待 Muse 審核頁決定"
   },
   "publication_approved": false
 }
