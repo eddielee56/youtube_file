@@ -60,12 +60,12 @@
       "note": "待 Muse 審核"
     }
   },
-  "status": "pending",
+  "status": "approved",
   "decision": {
-    "result": "pending",
-    "by": null,
-    "at": null,
-    "note": "等待 Muse 審核頁決定"
+    "result": "approved",
+    "by": "LEE",
+    "at": "2026-11-28T13:39:12.402Z",
+    "note": "中文名新試播版 41db4da 內部試播審核通過，尚未核准發布。"
   },
   "publication_approved": false
 }
