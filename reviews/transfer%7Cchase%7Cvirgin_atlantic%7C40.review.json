@@ -60,12 +60,12 @@
       "note": "待 Muse 審核"
     }
   },
-  "status": "pending",
+  "status": "returned",
   "decision": {
-    "result": "pending",
-    "by": null,
-    "at": null,
-    "note": "等待 Muse 審核頁決定"
+    "result": "returned",
+    "by": "LEE",
+    "at": "2026-11-28T03:31:32.112Z",
+    "note": "修改"
   },
   "publication_approved": false
 }
