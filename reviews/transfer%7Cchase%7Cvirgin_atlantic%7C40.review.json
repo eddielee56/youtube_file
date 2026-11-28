@@ -60,12 +60,12 @@
       "note": "待 Muse 審核"
     }
   },
-  "status": "pending",
+  "status": "approved",
   "decision": {
-    "result": "pending",
-    "by": null,
-    "at": null,
-    "note": "等待 Muse 審核頁決定"
+    "result": "approved",
+    "by": "LEE",
+    "at": "2026-11-28T14:46:53.952Z",
+    "note": "中文名乾淨版 dc68932 審核通過，核准公開發布。"
   },
-  "publication_approved": false
+  "publication_approved": true
 }
