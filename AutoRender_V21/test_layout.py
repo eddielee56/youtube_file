@@ -61,6 +61,33 @@ class SubtitleLayout(unittest.TestCase):
         for offset,fragment in fragments:
             self.assertEqual(text[offset:offset+len(fragment)],fragment)
 
+    def test_chase_tokens_survive_card_lines_and_timed_fragments(self):
+        draw = ImageDraw.Draw(Image.new('RGB', (1, 1)))
+        text = '最低轉1,000點，1,400 Virgin Points。12月30日23:59前轉點可加碼40%。'
+        tokens = ('1,000', '1,400', 'Virgin', 'Points。', '12月30日', '23:59', '40%。')
+        lines = renderer.lines_fit(draw, text, renderer.font(26), 160, 16)
+        self.assertEqual(''.join(lines).replace(' ', ''), text.replace(' ', ''))
+        fragments = [
+            (sentence_offset + offset, fragment)
+            for sentence_offset, sentence in renderer.caption_sentences(text)
+            for offset, fragment in renderer.caption_fragments(sentence, limit=8)
+        ]
+        self.assertEqual(''.join(fragment for _, fragment in fragments), text)
+        for offset, fragment in fragments:
+            self.assertEqual(text[offset:offset + len(fragment)], fragment)
+        for token in tokens:
+            self.assertTrue(any(token in line for line in lines), token)
+            self.assertTrue(any(token in fragment for _, fragment in fragments), token)
+
+    def test_footer_fits_without_truncating_the_title(self):
+        draw = ImageDraw.Draw(Image.new('RGB', (540, 960)))
+        title = 'Chase → Virgin Atlantic｜轉點加碼40%'
+        font, lines, step = renderer.footer_layout(draw, title)
+        self.assertEqual(' '.join(lines), title)
+        for row, line in enumerate(lines):
+            renderer.draw_checked(draw, (34, 885 + row * step), line, font, renderer.WHITE,
+                                  (30, 880, 510, 925), '頁尾')
+
     def test_existing_broken_word_is_repaired_without_retiming(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)

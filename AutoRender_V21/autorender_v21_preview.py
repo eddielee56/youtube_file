@@ -11,7 +11,7 @@ No unattended publishing and no implicit claim that offers are current.
 from __future__ import annotations
 import argparse, datetime as dt, getpass, json, math, os, re, shutil, subprocess, sys, textwrap, wave
 from pathlib import Path
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parent
 W,H,FPS = 540,960,30
@@ -20,7 +20,46 @@ VALID_TYPES={'credit_card':'信用卡優惠','transfer_bonus':'點數轉點加�
 CAPTION_TOP,CAPTION_BOTTOM,CAPTION_MARGIN_V=658,752,218
 CAPTION_STYLE=f'Style: Main,Microsoft JhengHei,26,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,1,0,0,0,100,100,0,0,1,3,0,2,38,38,{CAPTION_MARGIN_V},1'
 CAPTION_OVERRIDE=r'{\alpha&H00&\1a&H00&\2a&H00&\3a&H00&\4a&H00&}'
-CAPTION_TOKEN=re.compile(r'Reward[ \t]+Points|Asia[ \t]+Miles|[A-Za-z0-9]+(?:[\x27’.-][A-Za-z0-9]+)*[%％]?|[ \t]+|.',re.I)
+CAPTION_TOKEN = re.compile(
+    r'Reward[ \t]+Points|Asia[ \t]+Miles|(?:\d{2,4}年)?\d{1,2}月\d{1,2}日'
+    r'|\d{1,2}[:：]\d{2}(?:[:：]\d{2})?'
+    r'|[A-Za-z][A-Za-z0-9]*(?:[\x27’.-][A-Za-z0-9]+)*'
+    r'|\d+(?:[,，]\d{3})*(?:[.．]\d+)?[%％]?'
+    r'|[^\S\n]+|.', re.I)
+LINE_END_PUNCTUATION = frozenset('，。！？；：、,.!?;:）)］]」』】〉》%％…')
+LINE_START_PUNCTUATION = frozenset('（(［[「『【〈《')
+SENTENCE_END = frozenset('，。！？!?、')
+
+
+def text_units(text):
+    """Keep indivisible text and attached punctuation at their original offsets."""
+    start = 0
+    end = 0
+    for match in CAPTION_TOKEN.finditer(text):
+        token = match.group()
+        if end > start and not (
+            token.isspace() or token in LINE_END_PUNCTUATION
+            or text[start:end].rstrip()[-1:] in LINE_START_PUNCTUATION
+            or re.fullmatch(r'[A-Za-z]', text[start:end].strip())
+            or re.fullmatch(r'[A-Za-z]', token)
+        ):
+            yield start, text[start:end]
+            start = match.start()
+        end = match.end()
+    if end > start:
+        yield start, text[start:end]
+
+
+def caption_sentences(text):
+    start = 0
+    for offset, unit in text_units(text):
+        if unit.rstrip()[-1:] in SENTENCE_END:
+            end = offset + len(unit)
+            yield start, text[start:end]
+            start = end
+    if start < len(text):
+        yield start, text[start:]
+
 
 def load_input(p:Path):
     x=json.loads(p.read_text(encoding='utf-8-sig'))
@@ -87,18 +126,46 @@ def font(size, bold=False):
         except OSError:pass
     raise RuntimeError('找不到繁體中文字型，請確認 Windows 已安裝微軟正黑體。')
 
-def lines_fit(draw,text,ft,maxw,maxlines=6):
-    lines=[]
-    for para in str(text).split('\n'):
-        cur=''
-        for char in para:
-            if draw.textlength(cur+char,font=ft)<=maxw:cur+=char
+def lines_fit(draw, text, ft, maxw, maxlines=6, preserve_spaces=False):
+    lines = []
+    for paragraph in str(text).splitlines():
+        current = ''
+        for _, unit in text_units(paragraph):
+            if draw.textlength((current + unit).rstrip(), font=ft) > maxw:
+                if current.strip():
+                    lines.append(current if preserve_spaces else current.rstrip())
+                current = unit.lstrip()
+                if draw.textlength(current.rstrip(), font=ft) > maxw:
+                    raise ValueError('不可分割的文字超出可用寬度：' + unit)
             else:
-                if cur:lines.append(cur)
-                cur=char
-        if cur:lines.append(cur)
-    if len(lines)>maxlines: raise ValueError('資訊卡文字過長，請縮短，避免畫面裁切：'+text[:70])
+                current += unit
+        if current.strip():
+            lines.append(current.rstrip())
+    if len(lines) > maxlines:
+        raise ValueError('文字超出可用行數：' + str(text)[:70])
     return lines
+
+
+def draw_checked(draw, position, text, ft, fill, bounds, label):
+    left, top, right, bottom = draw.textbbox(position, text, font=ft)
+    if not (bounds[0] <= left <= right <= bounds[2] and bounds[1] <= top <= bottom <= bounds[3]):
+        raise ValueError(f'{label}超出文字框：{text}')
+    draw.text(position, text, font=ft, fill=fill)
+
+
+def footer_layout(draw, title):
+    for size in range(21, 9, -1):
+        ft = font(size)
+        if draw.textbbox((34, 885), title, font=ft)[2] <= 506:
+            return ft, [title], 22
+    for size in range(16, 9, -1):
+        ft = font(size)
+        try:
+            return ft, lines_fit(draw, title, ft, 468, 2), size + 2
+        except ValueError:
+            pass
+    raise ValueError('頁尾標題超出可讀範圍：' + title)
+
 
 def card_text_layout(draw,heading,detail):
     for heading_size,detail_size in ((39,27),(36,25),(33,23),(30,21)):
@@ -139,15 +206,22 @@ def card(x,scene,index,d,demo=False):
     dr.rounded_rectangle((30,218,510,228),radius=5,fill=CYAN)
     ft,ft2,hl,dl,heading_step,detail_step,detail_y=card_text_layout(dr,scene['heading'],scene['detail'])
     yy=264
-    for line in hl:dr.text((55,yy),line,font=ft,fill=WHITE);yy+=heading_step
+    for line in hl:
+        draw_checked(dr, (55, yy), line, ft, WHITE, (32, 229, 508, 640), f'場景 {index+1:02} 標題')
+        yy += heading_step
     yy=detail_y
-    for line in dl:dr.text((56,yy),line,font=ft2,fill=(202,218,236));yy+=detail_step
+    for line in dl:
+        draw_checked(dr, (56, yy), line, ft2, (202,218,236), (32, 229, 508, 640), f'場景 {index+1:02} 內文')
+        yy += detail_step
     dr.text((34,770),'官方資訊需核對活動條款',font=font(20),fill=MUTED)
     dr.rounded_rectangle((32,805,508,814),radius=5,fill=(48,70,93))
     dr.rounded_rectangle((32,805,32+int(476*(index+1)/6),814),radius=5,fill=CYAN)
     # Two-line captions occupy their own band, clear of the source note and metadata.
     dr.rounded_rectangle((30,CAPTION_TOP,510,CAPTION_BOTTOM),radius=14,fill=(14,28,47))
-    dr.text((34,885),x['title'][:22],font=font(21),fill=(170,197,221))
+    footer_font, footer_lines, footer_step = footer_layout(dr, x['title'])
+    for row, line in enumerate(footer_lines):
+        draw_checked(dr, (34, 885 + row * footer_step), line, footer_font, (170,197,221),
+                     (30, 880, 510, 925), f'場景 {index+1:02} 頁尾')
     dr.text((34,925),'資料查核：'+x['checked_at'],font=font(18),fill=MUTED)
     if demo:
         dr.rounded_rectangle((42,830,498,870),radius=12,fill=(144,49,51))
@@ -168,36 +242,18 @@ def ass_time(sec):
     return f'{h}:{m:02}:{s:02}.{cs:02}'
 
 def wrap_caption(text):
-    measure=ImageDraw.Draw(Image.new('RGB',(1,1)))
-    caption_font=font(26,True)
-    tokens=[]
-    for token in CAPTION_TOKEN.findall(text):
-        if tokens and re.fullmatch(r'[，。！？；：、,.!?;:）)\]」』]+',token):
-            tokens[-1]+=token
-        else:
-            tokens.append(token)
-    lines=[]
-    current=''
-    for token in tokens:
-        if measure.textlength(token,font=caption_font)>448:
-            raise ValueError('字幕單字超出字幕帶寬度：'+token)
-        if current.strip() and measure.textlength(current+token,font=caption_font)>448:
-            lines.append(current.rstrip())
-            current=token.lstrip()
-        else:
-            current+=token
-    if current.strip():lines.append(current.rstrip())
-    if len(lines)>2:raise ValueError('字幕超過兩行，請調整字幕分段')
-    return '\\N'.join(lines)
+    measure = ImageDraw.Draw(Image.new('RGB', (1, 1)))
+    return '\\N'.join(lines_fit(measure, text, font(26, True), 448, 2, preserve_spaces=True))
 
 
-def caption_fragments(text,limit=26):
-    start=0
-    for token in CAPTION_TOKEN.finditer(text):
-        if token.end()-start>limit and token.start()>start:
-            yield start,text[start:token.start()]
-            start=token.start()
-    if start<len(text):yield start,text[start:]
+def caption_fragments(text, limit=26):
+    start = 0
+    for offset, unit in text_units(text):
+        if offset > start and offset + len(unit) - start > limit:
+            yield start, text[start:offset]
+            start = offset
+    if start < len(text):
+        yield start, text[start:]
 
 
 def ass_subs(cues, d):
@@ -206,7 +262,6 @@ def ass_subs(cues, d):
     for c in cues:
         t=c['text'].replace('{','（').replace('}','）').replace('\\','／')
         # Keep captions on two short lines; fail long captions rather than clipping.
-        if len(t)>30:raise ValueError('字幕段落過長，請縮短：'+t)
         t=wrap_caption(t)
         events.append(f'Dialogue: 0,{ass_time(c["start"])},{ass_time(c["end"])},Main,,0,0,0,,{CAPTION_OVERRIDE}{t}')
     (d/'captions.ass').write_text(head+'\n'.join(events)+'\n',encoding='utf-8-sig')
@@ -241,24 +296,55 @@ def music_mix_filters(duration_s,settings):
     ]
 
 
+def verify_rendered_cards(movie, images, frame_counts):
+    # Compare bright glyph pixels against the original card after decoding the actual MP4.
+    # The caption band is separate because FFmpeg overlays timed captions there.
+    frame_start = 0
+    for index, (path, frames) in enumerate(zip(images, frame_counts, strict=True), 1):
+        timestamp = (frame_start + frames // 2) / FPS
+        frame_start += frames
+        decoded = subprocess.run(
+            ['ffmpeg', '-v', 'error', '-ss', f'{timestamp:.6f}', '-i', str(movie),
+             '-map', '0:v:0', '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'gray', '-threads', '1', 'pipe:1'],
+            capture_output=True, check=True,
+        ).stdout
+        if len(decoded) != W * H:
+            raise ValueError(f'場景 {index:02} 無法抽取完整影片畫格')
+        actual = Image.frombytes('L', (W, H), decoded)
+        with Image.open(path) as original:
+            expected = original.convert('L')
+        for label, bounds in [('標題與內文', (32, 229, 508, 640)), ('頁尾', (30, 880, 510, 925))]:
+            # Allow normal codec and color conversion differences, but reject missing glyph strokes.
+            reference_ink = expected.crop(bounds).point(lambda value: 255 if value >= 160 else 0)
+            absent_ink = actual.crop(bounds).point(lambda value: 255 if value < 105 else 0)
+            missing = ImageChops.multiply(reference_ink, absent_ink)
+            if missing.histogram()[255] > 12:
+                raise ValueError(f'場景 {index:02} {label}在影片畫格中缺字或遭裁切')
+
+
 def make_video(x,d,scene_timing,demo, demo_voice=False):
     if not shutil.which('ffmpeg') or not shutil.which('ffprobe'):raise RuntimeError('請先安裝 FFmpeg，並加入 PATH。')
     imgs=[]
     for i,s in enumerate(scenes(x)):imgs.append(card(x,s,i,d,demo))
     parts=[]
+    frame_counts=[]
+    if len(imgs) != len(scene_timing):
+        raise ValueError('影片場景數量與時間軸不符')
     for i,(img,row) in enumerate(zip(imgs,scene_timing)):
         dur=row['end']-row['start']
         if dur<0.35:raise ValueError('場景時長太短，無法顯示資訊卡。')
         segment=d/f'clip_{i+1:02}.mp4'
-        frames=round(dur*FPS);dur=frames/FPS
+        frames=round(dur*FPS)
+        frame_counts.append(frames)
         cmd(['ffmpeg','-hide_banner','-loglevel','error','-y','-loop','1','-framerate',str(FPS),'-i',str(img),'-frames:v',str(frames),'-vf','format=yuv420p','-c:v','libx264','-preset','ultrafast','-crf','24','-r',str(FPS),str(segment)])
         parts.append(segment)
     concat=d/'concat.txt'; concat.write_text(''.join("file '"+p.name+"'\n" for p in parts),encoding='utf-8')
     vid=d/'video_silent.mp4'
     cmd(['ffmpeg','-hide_banner','-loglevel','error','-y','-f','concat','-safe','0','-i',str(concat),'-c','copy',str(vid)],cwd=d)
     output=d/('AutoRender_V21_DEMO_VOICE_NOT_FOR_PUBLISHING.mp4' if demo_voice else ('AutoRender_V2_DEMO.mp4' if demo else 'AutoRender_V2_READY_FOR_REVIEW.mp4'))
+    pending = output.with_suffix('.pending.mp4')
     if demo and not demo_voice:
-        cmd(['ffmpeg','-hide_banner','-loglevel','error','-y','-i',str(vid),'-f','lavfi','-i','anullsrc=channel_layout=stereo:sample_rate=48000','-map','0:v:0','-map','1:a:0','-c:v','copy','-c:a','aac','-b:a','96k','-shortest','-movflags','+faststart',str(output)])
+        cmd(['ffmpeg','-hide_banner','-loglevel','error','-y','-i',str(vid),'-f','lavfi','-i','anullsrc=channel_layout=stereo:sample_rate=48000','-map','0:v:0','-map','1:a:0','-c:v','copy','-c:a','aac','-b:a','96k','-shortest','-movflags','+faststart',str(pending)])
     else:
         wav=d/'narration.wav'
         if not wav.exists():raise RuntimeError('缺少 narration.wav，請先執行 voice 或 all。')
@@ -266,7 +352,9 @@ def make_video(x,d,scene_timing,demo, demo_voice=False):
         if abs(ad-vd)>0.75:raise RuntimeError(f'旁白與影片長度差距過大：{ad:.2f} vs {vd:.2f}')
         music=Path(x.get('background_music',ROOT/'background_music.mp3'))
         args=['ffmpeg','-hide_banner','-loglevel','error','-y','-i',str(vid),'-i',str(wav)]
-        if music.exists():args += ['-stream_loop','-1','-i',str(music)]
+        if 'background_music' in x and not music.is_file():
+            raise ValueError('指定的背景音樂檔案不存在：' + str(music))
+        if music.is_file():args += ['-stream_loop','-1','-i',str(music)]
         filters=['[0:v]ass=captions.ass,format=yuv420p[v]']
         if music.exists() and x.get('music_mix'):
             filters+=music_mix_filters(vd,x['music_mix'])
@@ -274,9 +362,15 @@ def make_video(x,d,scene_timing,demo, demo_voice=False):
             filters+=['[1:a]volume=1.0,apad[a1]']
             if music.exists():filters+=['[2:a]volume=0.10[a2]','[a1][a2]amix=inputs=2:duration=first:dropout_transition=0[a]']
             else:filters+=['[a1]anull[a]']
-        args += ['-filter_complex',';'.join(filters),'-map','[v]','-map','[a]','-t',f'{vd:.3f}','-c:v','libx264','-preset','veryfast','-crf','23','-r',str(FPS),'-pix_fmt','yuv420p','-c:a','aac','-b:a','128k','-movflags','+faststart',str(output)]
+        args += ['-filter_complex',';'.join(filters),'-map','[v]','-map','[a]','-t',f'{vd:.3f}','-c:v','libx264','-preset','veryfast','-crf','23','-r',str(FPS),'-pix_fmt','yuv420p','-c:a','aac','-b:a','128k','-movflags','+faststart',str(pending)]
         cmd(args,cwd=d)
-    if not output.exists() or duration(output)<3: raise RuntimeError('MP4 輸出驗證失敗')
+    try:
+        if not pending.is_file() or duration(pending) < 3:
+            raise RuntimeError('MP4 輸出驗證失敗')
+        verify_rendered_cards(pending, imgs, frame_counts)
+        pending.replace(output)
+    finally:
+        pending.unlink(missing_ok=True)
     print('已輸出：',output,'長度',round(duration(output),2),'秒')
     print('僅供人工審核，不會自動上架 YouTube。')
     if demo_voice: print('【示範影片，非真實優惠，禁止當成有效優惠公開發布】')
@@ -318,13 +412,11 @@ def voice(x,d,s,script, demo_voice=False):
     # Generate sentence-level captions using Azure event times, splitting long scene narration by punctuation.
     cues=[]
     for i,scene in enumerate(s):
-        txt=scene['narration']; base=scene['text_start']; curr=0
-        for match in re.finditer(r'[^，。！？!?,、\n]+[，。！？!?,、]?|\n',txt):
-            fragment=match.group().strip()
-            if not fragment:continue
+        txt=scene['narration']; base=scene['text_start']
+        for sentence_offset, fragment in caption_sentences(txt):
             # Split lengthy captions; use boundary events instead of interpolating timings.
             for j,sub in caption_fragments(fragment):
-                offset=base+match.start()+j
+                offset=base+sentence_offset+j+len(sub)-len(sub.lstrip())
                 t=next((e['time'] for e in events if e['offset']>=offset),None)
                 if t is None:raise RuntimeError('字幕缺少 Word Boundary 事件')
                 cues.append({'start':t,'text':sub})
