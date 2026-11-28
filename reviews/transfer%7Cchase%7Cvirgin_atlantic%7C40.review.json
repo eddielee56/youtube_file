@@ -60,12 +60,12 @@
       "note": "待 Muse 審核"
     }
   },
-  "status": "pending",
+  "status": "returned",
   "decision": {
-    "result": "pending",
-    "by": null,
-    "at": null,
-    "note": "等待 Muse 審核頁決定"
+    "result": "returned",
+    "by": "LEE",
+    "at": "2026-11-28T12:45:22.644Z",
+    "note": "Chase要發音出來, Virgin(維珍航空), 這樣比較容易懂"
   },
   "publication_approved": false
 }
