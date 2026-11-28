@@ -1,9 +1,9 @@
-{
+﻿{
   "event_key": "transfer|chase|virgin_atlantic|40",
   "type": "transfer_bonus",
   "slug": "chase_virgin_40_preview_2026",
   "source_url": "https://www.chase.com/personal/credit-cards/ultimate-rewards",
-  "checked_at": "2026-11-21",
+  "checked_at": "2026-11-28",
   "valid_until": "2026-12-30",
   "source_verified": true,
   "approved_for_preview": true,
@@ -36,3 +36,4 @@
     }
   ]
 }
+
