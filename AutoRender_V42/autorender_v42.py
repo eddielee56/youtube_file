@@ -36,6 +36,8 @@ NO_CLAIM=re.compile(r'[0-9０-９%％$＄€£¥￥]|百分之|截止|到期|加
 BAD_STYLE=('超讚','好康','快來看看','絕對','千萬別錯過','穩賺','保證賺')
 class StopV42(Exception):pass
 
+class InvalidGeminiResponse(StopV42):pass
+
 def module(name,path):
     if not path.is_file():raise StopV42('Missing sibling module: '+str(path))
     sp=importlib.util.spec_from_file_location(name,path)
@@ -60,28 +62,45 @@ def approved(path):
     try:return rev.validate(read(path))
     except Exception as e:raise StopV42('V3.9 approval or evidence gate failed: '+str(e)) from None
 
-def validate_bridges(b):
-    if not isinstance(b,dict) or set(b)!=set(BRIDGE_FIELDS):raise StopV42('Six bridge keys required exactly')
-    for key,val in b.items():
-        if not isinstance(val,str) or not 2<=len(val.strip())<=65:raise StopV42('Invalid bridge length: '+key)
-        if NO_CLAIM.search(val) or re.search('https?://',val,re.I):raise StopV42('Potential factual claim in bridge: '+key)
-        if '哦' in val or any(t in val for t in BAD_STYLE):raise StopV42('Style rejected: '+key)
-    return {k:b[k].strip() for k in BRIDGE_FIELDS}
+def validate_bridge(key, value):
+    if not isinstance(value, str) or not 2 <= len(value.strip()) <= 65:
+        raise StopV42('Invalid bridge length: ' + key)
+    if NO_CLAIM.search(value) or re.search('https?://', value, re.I):
+        raise StopV42('Potential factual claim in bridge: ' + key)
+    if '哦' in value or any(word in value for word in BAD_STYLE):
+        raise StopV42('Style rejected: ' + key)
+    return value.strip()
 
-def prompt(facts):
-    return ('你是台灣繁體中文短影音旁白編輯。只寫六個「不含優惠事實」的簡短口語連接句，'
-            '不可講活動內容、福利、數字、金額、資格、日期、百分比、品牌、比較或保證；這些會由程式從人工審核資料補上。'
-            '溫暖自然、活潑但不浮誇，偶爾用「喔」或「啊」，不用「哦」。'
-            '不要使用「超讚」「好康」「快來看看」「絕對」「千萬別錯過」等制式廣告語。'
-            '每句 6 到 35 字，六句之中最多兩句帶「喔」。'
-            'hook 直接引出主題，不要誇大；outro 只邀請留言互動，不要提醒官網條款（程式會自行補上官方條款提醒）。'
-            '嚴格回傳 JSON，六個欄位：'+','.join(BRIDGE_FIELDS)+'。'
-            '僅提供語氣情境（不可重述其事實）：'+json.dumps({'type':facts['type'],'title':facts['title']},ensure_ascii=False))
 
-def gemini(facts,model,key):
+def validate_bridges(bridges):
+    if not isinstance(bridges, dict) or set(bridges) != set(BRIDGE_FIELDS):
+        raise StopV42('Six bridge keys required exactly')
+    return {key: validate_bridge(key, bridges[key]) for key in BRIDGE_FIELDS}
+
+
+def prompt(facts, rejected=None):
+    text = (
+        '你是台灣繁體中文短影音旁白編輯。只寫六句不含優惠事實的簡短口語連接句。'
+        '不可講活動內容、福利、金額、資格、日期、品牌、比較或網址。'
+        '禁止阿拉伯數字（含全形）、百分比符號、貨幣符號，以及「百分之」「截止」「到期」'
+        '「加碼」「回饋」「免年費」「免費」「保證」。'
+        '禁止中文數字接「成、倍、元、點、哩、天、月、年」。'
+        '語氣自然，偶爾用「喔」或「啊」，不用「哦」，避免' + '、'.join(BAD_STYLE) + '。'
+        '每句建議六至三十五字，最多兩句帶「喔」。hook 引出主題；outro 只邀請留言。'
+        '嚴格回傳 JSON，六個欄位：' + ','.join(BRIDGE_FIELDS) + '。'
+        '僅提供題材類型：' + facts['type'] + '。'
+    )
+    if rejected:
+        text += ('上一輪退回資料（僅供診斷，切勿複述被退句或其中的資訊）：'
+                 + json.dumps(rejected, ensure_ascii=False)
+                 + '。請重寫被退欄位，仍依規格回傳全部六個欄位。')
+    return text
+
+
+def gemini(facts,model,key,rejected=None):
     if not re.fullmatch(r'gemini-[A-Za-z0-9.-]{2,75}',model):raise StopV42('Invalid model ID')
     schema={'type':'object','properties':{k:{'type':'string'} for k in BRIDGE_FIELDS},'required':list(BRIDGE_FIELDS)}
-    request={'contents':[{'role':'user','parts':[{'text':prompt(facts)}]}],
+    request={'contents':[{'role':'user','parts':[{'text':prompt(facts,rejected)}]}],
              'generationConfig':{'responseMimeType':'application/json','responseJsonSchema':schema,
                                  'temperature':0.35,'maxOutputTokens':2048}}
     url=f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent'
@@ -92,6 +111,8 @@ def gemini(facts,model,key):
             with urllib.request.urlopen(req,timeout=55) as resp:
                 payload=json.loads(resp.read(1024*1024))
             break
+        except ValueError:
+            raise InvalidGeminiResponse('Gemini response body is not valid JSON') from None
         except urllib.error.HTTPError as error:
             code=error.code
             error.close()
@@ -108,27 +129,65 @@ def gemini(facts,model,key):
     try:
         cand=payload['candidates'][0]
         reason=cand.get('finishReason','')
-        if reason and reason!='STOP':raise StopV42('Gemini finishReason='+str(reason))
+        if reason and reason!='STOP':raise InvalidGeminiResponse('Gemini response did not finish normally')
         raw=''.join(p.get('text','') for p in cand['content']['parts'])
-        bridges=json.loads(raw)
-        return validate_bridges(bridges)
-    except (KeyError,IndexError,ValueError,TypeError):raise StopV42('Gemini JSON schema or content invalid') from None
+        return json.loads(raw)
+    except (KeyError,IndexError,ValueError,TypeError,AttributeError):
+        raise InvalidGeminiResponse('Gemini JSON schema or content invalid') from None
 
-def polish_bridges(b):
-    # Deterministic style pass, no paraphrase of source facts.
-    result={}
-    for k,v in b.items():
-        v=re.sub(r'([！!？?。])\1+',r'\1',v.strip())
-        result[k]=v
-    if sum(v.count('喔') for v in result.values())>2:
-        n=0
-        for k,v in result.items():
-            def limit(match):
-                nonlocal n
-                n+=1
-                return '喔' if n<=2 else ''
-            result[k]=re.sub('喔',limit,v)
-    return validate_bridges(result)
+def fallback_bridges(facts):
+    return validate_bridges(dict(FALLBACK, hook=FALLBACK_HOOKS.get(facts['type'], FALLBACK['hook'])))
+
+
+def generate_bridges(facts, model, key):
+    accepted = {}
+    rejected = {}
+    for attempt in range(1, 5):
+        print(f'GEMINI BRIDGE ATTEMPT {attempt}/4', flush=True)
+        try:
+            reply = gemini(facts, model, key, rejected)
+            if not isinstance(reply, dict) or set(reply) - set(BRIDGE_FIELDS):
+                raise InvalidGeminiResponse('Six bridge keys required exactly')
+        except InvalidGeminiResponse as exc:
+            rejected['response'] = {'reason': str(exc)}
+            print(f'GEMINI BRIDGE REJECTED: {exc}', flush=True)
+            continue
+        rejected = {}
+        for field in BRIDGE_FIELDS:
+            if field in accepted:
+                continue
+            value = reply.get(field)
+            try:
+                if field not in reply:
+                    raise StopV42('Missing bridge: ' + field)
+                value = validate_bridge(field, value)
+                polished = re.sub(r'([！!？?。])\1+', r'\1', value)
+                accepted[field] = validate_bridge(field, polished)
+            except StopV42 as exc:
+                rejected[field] = {'reason': str(exc), 'text': value[:180] if isinstance(value, str) else None}
+                print(f'GEMINI BRIDGE REJECTED: {exc}', flush=True)
+        if len(accepted) == len(BRIDGE_FIELDS):
+            break
+    substitutions = [field for field in BRIDGE_FIELDS if field not in accepted]
+    if substitutions:
+        fallback = fallback_bridges(facts)
+        accepted.update({field: fallback[field] for field in substitutions})
+        print('GEMINI BRIDGE FALLBACK: ' + ', '.join(substitutions), flush=True)
+    # Keep the existing style limit where it does not produce an invalid line.
+    remaining = 2
+    for field in BRIDGE_FIELDS:
+        value = accepted[field]
+        parts = value.split('喔')
+        count = len(parts) - 1
+        if count > remaining:
+            polished = '喔'.join(parts[:remaining + 1]) + ''.join(parts[remaining + 1:])
+            try:
+                accepted[field] = validate_bridge(field, polished)
+            except StopV42:
+                pass
+        remaining = max(0, remaining - count)
+    return validate_bridges(accepted), substitutions
+
 
 def compose(facts,b):
     # Immutable factual strings copied byte-for-byte; no AI paraphrase of sensitive facts.
@@ -155,18 +214,20 @@ def draft(input_path,model=MODEL,mode='gemini',key=None):
     inp=Path(input_path).resolve()
     facts=approved(inp)
     generator='OFFLINE_LOCAL_BRIDGES'
+    substitutions=[]
     if mode=='gemini':
         key=key or os.environ.get('GEMINI_API_KEY','').strip() or getpass.getpass('Gemini API key (hidden): ')
         if not key:raise StopV42('Missing Gemini API key')
-        bridges=polish_bridges(gemini(facts,model,key))
-        generator='GEMINI_REVIEW_REQUIRED'
-    else:bridges=validate_bridges(dict(FALLBACK, hook=FALLBACK_HOOKS.get(facts['type'], FALLBACK['hook'])))
+        bridges,substitutions=generate_bridges(facts,model,key)
+        generator='GEMINI_WITH_LOCAL_FALLBACK' if substitutions else 'GEMINI_REVIEW_REQUIRED'
+    else:bridges=fallback_bridges(facts)
     scenes=compose(facts,bridges)
     out=OUTPUT/facts['slug']
     snapshot_hash=canonical_sha(facts)
     storyboard={'version':'4.2','event_key':facts['event_key'],'input_path':str(inp),
                 'snapshot_sha256':snapshot_hash,'generator':generator,'model':model if mode=='gemini' else None,
-                'publication_approved':False,'requires_editorial_review':True,'scenes':scenes}
+                'publication_approved':False,'requires_editorial_review':True,
+                'substitutions':substitutions,'scenes':scenes}
     save(out/'six_scene_storyboard.json',storyboard)
     save(out/'source_fact_snapshot.json',facts)
     save(out/'bridge_fragments.json',bridges)

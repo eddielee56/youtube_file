@@ -1,5 +1,6 @@
 """Offline regression checks for retry handling and existing preview registration."""
 import contextlib
+import datetime as dt
 import hashlib
 import importlib.util
 import io
@@ -70,6 +71,94 @@ class GeminiRetries(unittest.TestCase):
         urlopen.side_effect = [TimeoutError(), self.response()]
         self.assertEqual(self.request(), renderer.FALLBACK)
         sleep.assert_called_once()
+
+
+    def test_only_rejected_bridge_is_retried_and_substituted_in_draft(self):
+        valid = dict(renderer.FALLBACK, eligibility_lead='現在確認參加條件。')
+        first = dict(valid, benefit_lead='加碼40%')
+        later = dict(first, eligibility_lead='絕對好康')
+        facts = dict(event_key='test|preview', slug='test', type='transfer_bonus',
+                     title='唯一標題 40%', program='測試', headline='測試',
+                     benefit='測試', eligibility='測試', deadline='測試',
+                     caveat='測試', conclusion='測試')
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(renderer, 'OUTPUT', Path(directory)), patch.object(
+                    renderer, 'approved', return_value=facts), patch.object(
+                    renderer, 'gemini', side_effect=[first, later, later, later]) as gemini:
+                draft = renderer.draft('approved.json', key='test-only')
+                self.assertEqual(gemini.call_count, 4)
+                rejected = gemini.call_args_list[1].args[3]
+                retry_prompt = renderer.prompt(facts, rejected)
+                self.assertNotIn(facts['title'], retry_prompt)
+                self.assertNotIn('40%', renderer.prompt(facts))
+                self.assertIn('加碼40%', retry_prompt)
+                self.assertIn('Potential factual claim in bridge: benefit_lead', retry_prompt)
+                saved = renderer.read(draft / 'bridge_fragments.json')
+                self.assertEqual(saved['eligibility_lead'], valid['eligibility_lead'])
+                self.assertEqual(saved['benefit_lead'], renderer.FALLBACK['benefit_lead'])
+                storyboard = renderer.read(draft / 'six_scene_storyboard.json')
+                self.assertEqual(storyboard['substitutions'], ['benefit_lead'])
+                self.assertEqual(storyboard['generator'], 'GEMINI_WITH_LOCAL_FALLBACK')
+                self.assertFalse(storyboard['publication_approved'])
+
+    def test_valid_retry_fills_missing_field_without_fallback(self):
+        first = dict(renderer.FALLBACK)
+        del first['hook']
+        fixed = dict(renderer.FALLBACK, hook='先聊聊這個題材。')
+        with patch.object(renderer, 'gemini', side_effect=[first, fixed]):
+            self.assertEqual(renderer.generate_bridges({'type': 'transfer_bonus'}, renderer.MODEL, 'test'),
+                             (fixed, []))
+
+
+class ApprovalRecheck(unittest.TestCase):
+    def setUp(self):
+        self.validator = renderer.module('validator_recheck_test', renderer.REVIEW_MOD)
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.directory = Path(folder.name)
+        self.path = self.directory / 'approved.json'
+        today = dt.date(2026, 12, 4)
+        fixed = patch.object(self.validator, 'TODAY', return_value=today)
+        fixed.start()
+        self.addCleanup(fixed.stop)
+        self.item = dict(
+            event_key='card|amex|graphite', type='credit_card', slug='amex_test',
+            source_url='https://example.test/terms', checked_at='2026-11-29', valid_until='2026-12-04',
+            source_verified=True, approved_for_preview=True, publication_approved=False,
+            reviewer_confirmation='I_CHECKED_OFFICIAL_TERMS',
+            evidence=[dict(field=field, official_url='https://example.test/terms', excerpt='TEST ONLY')
+                      for field in ('bonus_or_value', 'dates', 'eligibility')],
+            **{field: '測試內容' for field in self.validator.FIELD_TEXT},
+        )
+        self.validator.write(self.path, self.item)
+
+    def test_scheduler_gate_reopens_only_after_recheck(self):
+        with patch.object(scheduler, 'APPROVALS', self.directory), patch.object(
+                scheduler, 'load_mod', return_value=self.validator):
+            self.assertEqual(scheduler.approved_for_key(self.item['event_key']),
+                             (None, 'NO_CURRENT_HUMAN_APPROVAL'))
+            updated = self.validator.recheck(self.path, self.validator.CONFIRMATION)
+            self.assertEqual(updated, dict(self.item, checked_at='2026-12-04'))
+            self.assertEqual(self.validator.read(self.path), updated)
+            self.assertEqual(scheduler.approved_for_key(self.item['event_key']), (self.path, None))
+
+    def test_invalid_records_and_missing_confirmation_are_untouched(self):
+        for update, confirmation in [
+            ({'valid_until': '2026-12-03'}, self.validator.CONFIRMATION),
+            ({'checked_at': '2026-12-05'}, self.validator.CONFIRMATION),
+            ({'approved_for_preview': False}, self.validator.CONFIRMATION),
+            ({'source_verified': False}, self.validator.CONFIRMATION),
+            ({'publication_approved': True}, self.validator.CONFIRMATION),
+            ({'reviewer_confirmation': None}, self.validator.CONFIRMATION),
+            ({'evidence': []}, self.validator.CONFIRMATION),
+            ({}, None),
+        ]:
+            with self.subTest(update=update, confirmation=confirmation):
+                self.validator.write(self.path, dict(self.item, **update))
+                before = self.path.read_bytes()
+                with self.assertRaises(self.validator.Invalid):
+                    self.validator.recheck(self.path, confirmation)
+                self.assertEqual(self.path.read_bytes(), before)
 
 
 class PreviewRegistration(unittest.TestCase):

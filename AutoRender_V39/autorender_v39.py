@@ -4,6 +4,7 @@ Does NOT verify live terms, fetch websites, send email or upload videos.
 """
 from __future__ import annotations
 import argparse, datetime as dt, hashlib, json, os, pathlib, re, subprocess, sys
+from tempfile import NamedTemporaryFile
 from urllib.parse import urlsplit
 
 ROOT = pathlib.Path(__file__).resolve().parent
@@ -15,6 +16,8 @@ V38_WEEKLY = PARENT / 'AutoRender_V38' / 'output' / 'weekly_topic_review.json'
 SUPPORTED = {'credit_card', 'transfer_bonus', 'award_flight', 'hotel_to_airline'}
 FIELD_TEXT = ('title','hook','program','headline','benefit','eligibility','deadline','caveat','conclusion')
 TODAY = lambda: dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).date()
+
+CONFIRMATION = 'I_CHECKED_OFFICIAL_TERMS'
 
 class Invalid(Exception): pass
 
@@ -54,7 +57,7 @@ def validate(item):
     if item['source_verified'] is not True or item['approved_for_preview'] is not True:
         raise Invalid('Requires explicit human review for preview: source_verified and approved_for_preview = true')
     if item['publication_approved'] is not False:raise Invalid('V3.9 accepts preview-only records; publication_approved must be false')
-    if item['reviewer_confirmation'] != 'I_CHECKED_OFFICIAL_TERMS':raise Invalid('Missing human confirmation token')
+    if item['reviewer_confirmation'] != CONFIRMATION:raise Invalid('Missing human confirmation token')
     e=item['evidence']
     if not isinstance(e,list) or len(e)<3: raise Invalid('At least three manually checked source excerpts required')
     expected={'bonus_or_value','dates','eligibility'}
@@ -65,6 +68,32 @@ def validate(item):
         fields.add(x['field'])
     if fields != expected: raise Invalid('Evidence categories incomplete')
     return item
+
+def recheck(path, confirmation):
+    """Record a human recheck of unchanged official terms."""
+    if confirmation != CONFIRMATION:
+        raise Invalid('Re-read the official terms and explicitly confirm they are unchanged before rechecking')
+    item = read(path)
+    today = TODAY()
+    if dt.date.fromisoformat(item['checked_at']) > today:
+        raise Invalid('Original checked_at is in the future; correct the approval manually')
+    updated = validate(dict(item, checked_at=today.isoformat()))
+    if updated == item:
+        return updated
+    with NamedTemporaryFile(mode='w', encoding='utf-8', dir=path.parent,
+                            prefix=f'.{path.name}.', suffix='.tmp', delete=False) as output:
+        staged = pathlib.Path(output.name)
+        try:
+            json.dump(updated, output, ensure_ascii=False, indent=2)
+            output.write('\n')
+            output.close()
+            if read(path) != item:
+                raise Invalid('Approval changed during recheck; review the current file and try again')
+            os.replace(staged, path)
+        finally:
+            staged.unlink(missing_ok=True)
+    return updated
+
 
 def make_draft(item):
     keys=('slug','type','title','hook','program','headline','benefit','eligibility','deadline','caveat',
@@ -156,14 +185,21 @@ def main():
     for name in ('prepare','render'):
         p=sp.add_parser(name);p.add_argument('--input',type=pathlib.Path,required=True)
         p.add_argument('--match-weekly',action='store_true',help='Require selected event key to match V3.8 weekly report')
+    check = sp.add_parser('recheck', help='Record a human recheck of unchanged official terms')
+    check.add_argument('--input', type=pathlib.Path, required=True)
+    check.add_argument('--confirm', choices=(CONFIRMATION,), required=True,
+                       help='Confirm you personally re-read the official terms and found them unchanged')
     sp.add_parser('status');sp.add_parser('selftest')
     args=ap.parse_args()
     try:
         if args.command=='selftest':selftest()
         elif args.command=='status':candidate_status()
+        elif args.command=='recheck':
+            item = recheck(args.input.resolve(), args.confirm)
+            print('RECHECKED:', args.input, 'checked_at:', item['checked_at'])
         elif args.command=='prepare':prepare(args.input.resolve(),args.match_weekly)
         elif args.command=='render':render(args.input.resolve(),args.match_weekly)
         return 0
-    except (Invalid,OSError,ValueError,KeyError,subprocess.CalledProcessError) as exc:
+    except (Invalid,OSError,ValueError,TypeError,KeyError,subprocess.CalledProcessError) as exc:
         print('V3.9 STOP:',str(exc),file=sys.stderr);return 1
 if __name__=='__main__':sys.exit(main())
