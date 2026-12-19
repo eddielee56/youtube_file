@@ -3,13 +3,13 @@
   "title": "台灣 CUBE 卡｜2027 年小樹點換哩縮水",
   "program": "國泰世華 CUBE 卡小樹點",
   "video": {
-    "repo_path": "AutoRender_V21/output/DEMO_v42_cathay_cube_points_miles_2027_v70/AutoRender_V21_DEMO_VOICE_NOT_FOR_PUBLISHING.mp4",
-    "raw_url": "https://raw.githubusercontent.com/eddielee56/youtube_file/d359ad9cdc8e60625b6a24561a22b27dbfbaf464/AutoRender_V21/output/DEMO_v42_cathay_cube_points_miles_2027_v70/AutoRender_V21_DEMO_VOICE_NOT_FOR_PUBLISHING.mp4",
+    "repo_path": "AutoRender_V21/output/DEMO_v42_cathay_cube_points_miles_2027_v70/AutoRender_V2_READY_FOR_REVIEW.mp4",
+    "raw_url": "https://raw.githubusercontent.com/eddielee56/youtube_file/9dba5badcf99fc8d1421ddfb7e6d582e84c98960/AutoRender_V21/output/DEMO_v42_cathay_cube_points_miles_2027_v70/AutoRender_V2_READY_FOR_REVIEW.mp4",
     "duration_s": 74.9,
     "width": 540,
     "height": 960,
-    "version": "sha256:c02f704ef066e6d076a0d3aac45b51cce2010569bd8d2a1499d6f231299b5ad6",
-    "commit_sha": "d359ad9cdc8e60625b6a24561a22b27dbfbaf464"
+    "version": "sha256:3ef2053527ae3c53981aa9d85ec52642a9a9f42a7d8dcca19255137e1161fad5",
+    "commit_sha": "9dba5badcf99fc8d1421ddfb7e6d582e84c98960"
   },
   "facts": {
     "headline": "2027 年起換 1,000 哩要更多點：長榮 380、亞洲萬里通 390 點",
@@ -64,8 +64,8 @@
   "decision": {
     "result": "approved",
     "by": "LEE",
-    "at": "2026-12-19T14:40:32.033Z",
-    "note": "手動橋接句試播版 d359ad9 審核通過；乾淨版待再次放行後才核准公開發布。"
+    "at": "2026-12-19T15:22:09.435Z",
+    "note": "乾淨版 9dba5ba 審核通過，核准公開發布。試播版 d359ad9 已於 2026-12-19 22:40 先行放行。"
   },
-  "publication_approved": false
+  "publication_approved": true
 }
