@@ -1,12 +1,12 @@
 {
   "event_key": "card|cathay_cube|points_miles_2027",
-  "snapshot_sha256": "494d05af812a780d1ff6d7356d680a53e0ab658c879f8794e004d565ff32226b",
+  "snapshot_sha256": "3e37ebca3eab11221fdcb5af9c2a6bdb9ef43b9b49677eea0cd679e4256246cd",
   "preview_only": true,
   "publication_approved": false,
   "auto_upload": false,
-  "narration_sha256": "fb2310e4c46efce9609fe1ec97e04c7339717f3e6c42f8b7751df7078a39884f",
+  "narration_sha256": "d8e79ae0daea36792f7ece0ba3854d61eaaa115ee7f6b21ce00cf3486792990e",
   "mp4_path": "C:\\Users\\eddie\\youtube_file\\AutoRender_V21\\output\\DEMO_v42_cathay_cube_points_miles_2027_v70\\AutoRender_V21_DEMO_VOICE_NOT_FOR_PUBLISHING.mp4",
-  "audio_sha256": "38cf966cdb7993ba47e6adcf5d1ba3e360dbe280e0d0da6b2f665667e2f26ee7",
+  "audio_sha256": "f1d039440f81852403020fe9e3869e2ac649e1449475aac0f484c3ef85fab049",
   "render_revision": "v70",
   "reused_voice": false,
   "background_music": {
@@ -40,5 +40,5 @@
       "mixed_peak_dbfs": -3.9
     }
   },
-  "created_at": "2026-12-19T13:40:07.146007+00:00"
+  "created_at": "2026-12-19T13:43:26.882320+00:00"
 }
