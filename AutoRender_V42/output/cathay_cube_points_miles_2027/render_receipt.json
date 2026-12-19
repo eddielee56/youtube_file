@@ -6,7 +6,7 @@
   "auto_upload": false,
   "narration_sha256": "fb2310e4c46efce9609fe1ec97e04c7339717f3e6c42f8b7751df7078a39884f",
   "mp4_path": "C:\\Users\\eddie\\youtube_file\\AutoRender_V21\\output\\DEMO_v42_cathay_cube_points_miles_2027_v70\\AutoRender_V21_DEMO_VOICE_NOT_FOR_PUBLISHING.mp4",
-  "audio_sha256": "8f1358bfa3fc5ffcadb000bf717deb4d7835ed8e45aa0eddde7601751a532bd5",
+  "audio_sha256": "38cf966cdb7993ba47e6adcf5d1ba3e360dbe280e0d0da6b2f665667e2f26ee7",
   "render_revision": "v70",
   "reused_voice": false,
   "background_music": {
@@ -40,5 +40,5 @@
       "mixed_peak_dbfs": -3.9
     }
   },
-  "created_at": "2026-12-19T13:38:06.716078+00:00"
+  "created_at": "2026-12-19T13:40:07.146007+00:00"
 }
