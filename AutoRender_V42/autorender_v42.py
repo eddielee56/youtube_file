@@ -10,6 +10,7 @@ import re, subprocess, sys, urllib.request, urllib.error
 import random
 import time
 import shutil
+import tempfile
 
 HERE=Path(__file__).resolve().parent
 PROJECT=HERE.parent
@@ -256,7 +257,94 @@ def load_checked_draft(input_path):
     if sb['scenes']!=scenes:raise StopV42('Storyboards were modified; stop to avoid unreviewed voice')
     return facts,scenes,folder
 
-def render(input_path,reuse_voice=False,revision=None):
+def require_preview_approval(event_key, digest):
+    # Use the same Muse review repository and version matching as V43.
+    review_dir = str(PROJECT / 'AutoRender_V43')
+    sys.path.insert(0, review_dir)
+    try:
+        import autorender_review as review
+        try:
+            record = review.read_review(event_key)
+            if record is None or record['status'] != 'approved' or not review.record_matches_movie(record, digest):
+                raise StopV42('Muse must approve this exact internal preview before clean rendering')
+        except review.scheduler.V43Error as exc:
+            raise StopV42(str(exc)) from exc
+    finally:
+        sys.path.remove(review_dir)
+
+
+def file_sha256(path):
+    with path.open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def render_clean(v21, options, mapped, facts, folder, revision, music_metadata):
+    receipt_path = folder / 'render_receipt.json'
+    previous = read(receipt_path)
+    if (previous.get('event_key') != facts['event_key'] or previous.get('clean')
+            or previous.get('preview_only') is not True
+            or previous.get('publication_approved') is not False
+            or previous.get('auto_upload') is not False):
+        raise StopV42('Clean rendering requires an internal preview render receipt')
+
+    preview = Path(previous['mp4_path']).resolve()
+    source = preview.parent
+    audio = source / 'narration.wav'
+    script = '\n'.join(scene['narration'] for scene in mapped)
+    script_hash = hashlib.sha256(script.encode('utf-8')).hexdigest()
+    if (previous.get('snapshot_sha256') != canonical_sha(facts)
+            or previous.get('narration_sha256') != script_hash):
+        raise StopV42('Existing voice belongs to different facts or narration')
+    if (not audio.is_file() or not previous.get('audio_sha256')
+            or file_sha256(audio) != previous['audio_sha256']):
+        raise StopV42('Existing voice audio missing or SHA-256 mismatch')
+    if (source / 'narration.txt').read_text(encoding='utf-8-sig') != script:
+        raise StopV42('Existing voice narration file differs from reviewed narration')
+    if previous.get('background_music') != music_metadata:
+        raise StopV42('Background music or mix differs from the approved preview')
+    preview_hash = file_sha256(preview)
+    if previous.get('mp4_sha256', preview_hash) != preview_hash:
+        raise StopV42('Internal preview MP4 SHA-256 mismatch')
+    require_preview_approval(facts['event_key'], preview_hash)
+
+    out = source
+    render_revision = previous.get('render_revision')
+    if revision is not None:
+        base = v21.outdir(options, True)
+        out = base.with_name(base.name + '_' + revision)
+        out.mkdir(parents=True, exist_ok=True)
+        render_revision = revision
+    destination = out / 'AutoRender_V2_READY_FOR_REVIEW.mp4'
+    timings = read(source / 'timeline.json')['scenes']
+    if len(timings) != len(mapped):
+        raise StopV42('Existing timeline scene count differs')
+    mapped[5] = dict(mapped[5], detail='資訊以官方最新公告為準')
+
+    # Stage all working files away from the approved preview, even in the same revision.
+    with tempfile.TemporaryDirectory(prefix='clean-', dir=out) as stage:
+        work = Path(stage)
+        for name in ('narration.wav', 'captions.ass'):
+            shutil.copy2(source / name, work / name)
+        if file_sha256(work / 'narration.wav') != previous['audio_sha256']:
+            raise StopV42('Existing voice audio changed while staging')
+        movie = v21.make_video(options, work, timings, demo=False, demo_voice=False)
+        updated = dict(previous, clean=True, mp4_path=str(destination), mp4_sha256=file_sha256(movie),
+                       render_revision=render_revision, reused_voice=True, voice_source=str(source),
+                       created_at=dt.datetime.now(dt.timezone.utc).isoformat())
+        if read(receipt_path) != previous:
+            raise StopV42('Preview receipt changed while rendering')
+        with tempfile.TemporaryDirectory(prefix='clean-receipt-', dir=folder) as receipt_stage:
+            staged_receipt = Path(receipt_stage) / receipt_path.name
+            save(staged_receipt, updated)
+            movie.replace(destination)
+            staged_receipt.replace(receipt_path)
+    print('V4.2 CLEAN PREVIEW READY:', destination)
+    return destination
+
+
+def render(input_path,reuse_voice=False,revision=None,*,clean=False):
+    if revision and not re.fullmatch(r'[A-Za-z0-9_-]{1,24}',revision):
+        raise StopV42('Invalid render revision')
     facts,scenes,folder=load_checked_draft(Path(input_path).resolve())
     # Reuse V2.1 verified timestamping, card creation and FFmpeg pipeline; inject V4.2 narration.
     v21=module('v21_renderer_v42',RENDER_MOD)
@@ -289,14 +377,15 @@ def render(input_path,reuse_voice=False,revision=None):
     for i,s in enumerate(scenes):
         mapped.append({'tag':tags[i],'heading':s['heading'],'detail':s['detail'],'narration':s['narration']})
     v21.scenes=lambda _:mapped
+    if clean:
+        return render_clean(v21,x,mapped,facts,folder,revision,music_metadata)
     out=v21.outdir(x,True)
     if revision:
-        if not re.fullmatch(r'[A-Za-z0-9_-]{1,24}',revision):raise StopV42('Invalid render revision')
         out=out.with_name(out.name+'_'+revision)
         out.mkdir(parents=True,exist_ok=True)
     if reuse_voice:
         previous=read(folder/'render_receipt.json')
-        source=Path(previous['mp4_path']).parent
+        source=Path(previous['voice_source']) if previous.get('clean') else Path(previous['mp4_path']).parent
         source_narration=(source/'narration.txt').read_text(encoding='utf-8-sig')
     # Recheck the string actually used for voice is the one the AI generated and approved facts supplied.
     items,script=v21.prepare(x,out)
@@ -365,12 +454,13 @@ def cli():
             q.add_argument('--bridges',type=Path,help='Use a reviewed JSON file with all six bridge fields; takes precedence over --mode')
         else:
             q.add_argument('--reuse-voice',action='store_true')
+            q.add_argument('--clean',action='store_true',help='Render a watermark-free review copy using the exact Muse-approved preview voice')
             q.add_argument('--revision')
     args=pa.parse_args()
     try:
         if args.cmd=='selftest':selftest()
         elif args.cmd=='draft':draft(args.input,args.model,args.mode,bridges_path=args.bridges)
-        else:render(args.input,args.reuse_voice,args.revision)
+        else:render(args.input,args.reuse_voice,args.revision,clean=args.clean)
     except (StopV42,OSError,KeyError,ValueError,RuntimeError,subprocess.CalledProcessError) as e:
         print('V4.2 STOP:',str(e),file=sys.stderr);return 2
     return 0

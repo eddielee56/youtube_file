@@ -57,6 +57,109 @@ class ManualBridges(unittest.TestCase):
                 self.assertEqual(renderer.load_checked_draft('approved.json')[1], storyboard['scenes'])
 
 
+class CleanPreview(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.source = self.root / 'preview_v70'
+        self.source.mkdir()
+        self.preview = self.source / 'AutoRender_V21_DEMO_VOICE_NOT_FOR_PUBLISHING.mp4'
+        self.preview.write_bytes(b'approved preview movie')
+        self.audio = self.source / 'narration.wav'
+        self.audio.write_bytes(b'approved voice')
+        self.facts = {
+            'event_key': 'test|clean', 'slug': 'test', 'type': 'credit_card',
+            'title': '測試題材', 'hook': '測試開場', 'program': '試播',
+            'headline': '核准標題', 'benefit': '核准回饋', 'eligibility': '核准資格',
+            'deadline': '核准期限', 'caveat': '核准限制', 'conclusion': '核准結論',
+            'source_url': 'https://example.test', 'checked_at': '2026-12-19',
+            'valid_until': '2026-12-31',
+        }
+        self.scenes = renderer.compose(self.facts, renderer.FALLBACK)
+        narration = '\n'.join(scene['narration'] for scene in self.scenes)
+        (self.source / 'narration.txt').write_text(narration, encoding='utf-8-sig')
+        (self.source / 'captions.ass').write_bytes(b'approved captions')
+        self.timings = [{'start': index, 'end': index + 1} for index in range(6)]
+        renderer.save(self.source / 'timeline.json', {'scenes': self.timings})
+        self.receipt_path = self.root / 'render_receipt.json'
+        self.receipt = dict(event_key=self.facts['event_key'], snapshot_sha256=renderer.canonical_sha(self.facts),
+                            preview_only=True, publication_approved=False, auto_upload=False,
+                            narration_sha256=hashlib.sha256(narration.encode()).hexdigest(),
+                            audio_sha256=renderer.file_sha256(self.audio), mp4_path=str(self.preview),
+                            render_revision='v70', background_music=None)
+        renderer.save(self.receipt_path, self.receipt)
+        self.v21 = Mock()
+        self.v21.outdir.return_value = self.root / 'preview'
+        self.v21.voice.side_effect = AssertionError('Clean preview must never synthesize speech')
+        self.v21.restyle_captions.side_effect = AssertionError('Clean preview must copy original captions')
+        self.v21.make_video.side_effect = self.make_video
+
+    def make_video(self, options, work, timings, *, demo, demo_voice):
+        self.assertFalse(demo)
+        self.assertFalse(demo_voice)
+        self.assertFalse(options['approved_for_publication'])
+        self.assertEqual(timings, self.timings)
+        self.assertEqual((work / 'narration.wav').read_bytes(), self.audio.read_bytes())
+        self.assertEqual((work / 'captions.ass').read_bytes(), b'approved captions')
+        mapped = self.v21.scenes(options)
+        for index, (scene, original) in enumerate(zip(mapped, self.scenes, strict=True)):
+            self.assertEqual(scene['narration'], original['narration'])
+            self.assertEqual(scene['heading'], original['heading'])
+            expected = '資訊以官方最新公告為準' if index == 5 else original['detail']
+            self.assertEqual(scene['detail'], expected)
+        movie = work / 'AutoRender_V2_READY_FOR_REVIEW.mp4'
+        movie.write_bytes(b'clean review movie')
+        return movie
+
+    def render(self, revision=None):
+        with patch.object(renderer, 'load_checked_draft', return_value=(self.facts, self.scenes, self.root)), patch.object(
+                renderer, 'module', return_value=self.v21), patch.object(renderer, 'HERE', self.root):
+            return renderer.render('offer.json', revision=revision, clean=True)
+
+    def test_clean_preview_uses_approved_voice_and_records_output(self):
+        for revision in (None, 'v71'):
+            with self.subTest(revision=revision):
+                renderer.save(self.receipt_path, self.receipt)
+                with patch.object(renderer, 'require_preview_approval') as approval:
+                    output = self.render(revision)
+                approval.assert_called_once_with(self.facts['event_key'], renderer.file_sha256(self.preview))
+                expected_dir = self.root / 'preview_v71' if revision else self.source
+                self.assertEqual(output, expected_dir / 'AutoRender_V2_READY_FOR_REVIEW.mp4')
+                updated = renderer.read(self.receipt_path)
+                self.assertEqual(updated['mp4_path'], str(output))
+                self.assertEqual(updated['mp4_sha256'], renderer.file_sha256(output))
+                self.assertEqual(updated['render_revision'], revision or 'v70')
+                self.assertTrue(updated['clean'])
+                self.assertTrue(updated['preview_only'])
+                self.assertTrue(updated['reused_voice'])
+                self.assertEqual(updated['voice_source'], str(self.source))
+                self.assertFalse(updated['publication_approved'])
+                self.assertFalse(updated['auto_upload'])
+                self.assertEqual(self.preview.read_bytes(), b'approved preview movie')
+
+    def test_missing_or_changed_audio_hash_stops_before_rendering(self):
+        for digest in (None, '0' * 64):
+            with self.subTest(digest=digest):
+                renderer.save(self.receipt_path, dict(self.receipt, audio_sha256=digest))
+                before = self.receipt_path.read_bytes()
+                with self.assertRaisesRegex(renderer.StopV42, 'SHA-256 mismatch'):
+                    self.render()
+                self.assertEqual(self.receipt_path.read_bytes(), before)
+        self.v21.make_video.assert_not_called()
+
+    def test_approval_must_match_preview_digest(self):
+        digest = renderer.file_sha256(self.preview)
+        record = {'status': 'approved', 'video': {'version': 'sha256:' + digest}}
+        with patch.object(review, 'read_review', return_value=record):
+            renderer.require_preview_approval(self.facts['event_key'], digest)
+            with self.assertRaisesRegex(renderer.StopV42, 'exact internal preview'):
+                renderer.require_preview_approval(self.facts['event_key'], '0' * 64)
+            record['status'] = 'pending'
+            with self.assertRaisesRegex(renderer.StopV42, 'exact internal preview'):
+                renderer.require_preview_approval(self.facts['event_key'], digest)
+
+
 class GeminiRetries(unittest.TestCase):
     def response(self):
         payload = {'candidates': [{'content': {'parts': [
