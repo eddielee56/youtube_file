@@ -20,6 +20,43 @@ renderer = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(renderer)
 
 
+class ManualBridges(unittest.TestCase):
+    def test_cli_override_takes_priority_and_loads_as_checked_draft(self):
+        facts = dict(event_key='test|preview', slug='test', type='credit_card',
+                     title='測試', program='測試', headline='核准標題',
+                     benefit='核准回饋', eligibility='核准資格', deadline='核准期限',
+                     caveat='核准限制', conclusion='核准結論', publication_approved=False)
+        bridges = dict(renderer.FALLBACK, hook='這就來了解哦！')
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            override = root / 'override.json'
+            renderer.save(override, bridges)
+            with patch.object(renderer, 'OUTPUT', root), patch.object(
+                    renderer, 'approved', return_value=facts), patch.object(
+                    renderer, 'gemini', side_effect=AssertionError('Manual override called Gemini')), patch.object(
+                    renderer, 'fallback_bridges', side_effect=AssertionError('Manual override used fallback')):
+                with patch('sys.argv', ['autorender_v42.py', 'draft', '--input', 'approved.json',
+                                        '--mode', 'gemini', '--bridges', str(override)]):
+                    self.assertEqual(renderer.cli(), 0)
+                saved_facts, scenes, folder = renderer.load_checked_draft('approved.json')
+                storyboard = renderer.read(folder / 'six_scene_storyboard.json')
+                self.assertEqual(saved_facts, facts)
+                self.assertEqual(storyboard['scenes'], renderer.compose(facts, bridges))
+                self.assertEqual(scenes, storyboard['scenes'])
+                self.assertEqual(storyboard['generator'], 'MANUAL_REVIEWED_BRIDGES')
+                self.assertIsNone(storyboard['model'])
+                self.assertEqual(storyboard['substitutions'], [])
+                self.assertEqual(renderer.read(folder / 'bridge_fragments.json'), bridges)
+                self.assertEqual((folder / 'narration_draft.txt').read_text(encoding='utf-8-sig'),
+                                 '\n'.join(scene['narration'] for scene in scenes))
+                legacy = {field: line.replace('哦', '喔') for field, line in bridges.items()}
+                del storyboard['bridge_style_version']
+                storyboard['scenes'] = renderer.compose(facts, legacy)
+                renderer.save(folder / 'six_scene_storyboard.json', storyboard)
+                renderer.save(folder / 'bridge_fragments.json', legacy)
+                self.assertEqual(renderer.load_checked_draft('approved.json')[1], storyboard['scenes'])
+
+
 class GeminiRetries(unittest.TestCase):
     def response(self):
         payload = {'candidates': [{'content': {'parts': [
