@@ -1,0 +1,44 @@
+{
+  "event_key": "card|cathay_cube|points_miles_2027",
+  "snapshot_sha256": "494d05af812a780d1ff6d7356d680a53e0ab658c879f8794e004d565ff32226b",
+  "preview_only": true,
+  "publication_approved": false,
+  "auto_upload": false,
+  "narration_sha256": "4721b21f32bf8550d7427579795ac2c9801ae436f94019a39c94b680c9663f2b",
+  "mp4_path": "C:\\Users\\eddie\\youtube_file\\AutoRender_V21\\output\\DEMO_v42_cathay_cube_points_miles_2027\\AutoRender_V21_DEMO_VOICE_NOT_FOR_PUBLISHING.mp4",
+  "audio_sha256": "da94dad9d0a4151995f3197b4ae209673e3d49c2aebb02527b698b97763155e5",
+  "render_revision": null,
+  "reused_voice": false,
+  "background_music": {
+    "event_key": "hotel_transfer|cathay|50|da66ef9d39be2963be",
+    "file": "The Swan - The Soundlings.mp3",
+    "title": "The Swan",
+    "artist": "The Soundlings",
+    "duration_s": 166.347755,
+    "source": "YouTube Studio Audio Library",
+    "source_url": "https://www.youtube.com/audiolibrary",
+    "license": {
+      "name": "YouTube Audio Library license",
+      "permitted_uses": "可用於所有影片，包含營利影片",
+      "attribution_required": false,
+      "information_source": "LEE 提供的 YouTube Studio 音樂庫下載檔案與授權說明"
+    },
+    "sha256": "afbcf873b35266ed0e1889f400704b9c4d97443e730ea5328b0ace2e0698ad50",
+    "mix": {
+      "gain_db": -14.0,
+      "duck_under_narration": true,
+      "fade_in_s": 1.5,
+      "fade_out_s": 2.5
+    },
+    "mix_verification": {
+      "method": "FFmpeg volumedetect, isolated PCM stems before encoding",
+      "duration_s": 50.367,
+      "narration_mean_dbfs": -19.0,
+      "music_bed_mean_dbfs": -37.7,
+      "music_below_narration_db": 18.7,
+      "mixed_mean_dbfs": -18.9,
+      "mixed_peak_dbfs": -3.9
+    }
+  },
+  "created_at": "2026-12-19T13:09:01.129729+00:00"
+}
