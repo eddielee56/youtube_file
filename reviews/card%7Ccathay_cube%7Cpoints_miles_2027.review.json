@@ -1,0 +1,71 @@
+{
+  "event_key": "card|cathay_cube|points_miles_2027",
+  "title": "台灣 CUBE 卡｜2027 年小樹點換哩縮水",
+  "program": "國泰世華 CUBE 卡小樹點",
+  "video": {
+    "repo_path": "AutoRender_V21/output/DEMO_v42_cathay_cube_points_miles_2027_v70/AutoRender_V21_DEMO_VOICE_NOT_FOR_PUBLISHING.mp4",
+    "raw_url": "https://raw.githubusercontent.com/eddielee56/youtube_file/d359ad9cdc8e60625b6a24561a22b27dbfbaf464/AutoRender_V21/output/DEMO_v42_cathay_cube_points_miles_2027_v70/AutoRender_V21_DEMO_VOICE_NOT_FOR_PUBLISHING.mp4",
+    "duration_s": 74.9,
+    "width": 540,
+    "height": 960,
+    "version": "sha256:c02f704ef066e6d076a0d3aac45b51cce2010569bd8d2a1499d6f231299b5ad6",
+    "commit_sha": "d359ad9cdc8e60625b6a24561a22b27dbfbaf464"
+  },
+  "facts": {
+    "headline": "2027 年起換 1,000 哩要更多點：長榮 380、亞洲萬里通 390 點",
+    "benefit": "華航 1,000 點、法航荷航 500 點；2026 年非世界卡長榮、亞萬各 360 點，華航 840 點，法航荷航 340 點。",
+    "eligibility": "這是台灣國泰世華 CUBE 卡。漲幅法航荷航 47.1% 最兇，華航 19.0%、亞洲萬里通 8.3%、長榮 5.6%。世界卡優惠取消，另有 9 個計畫停用。",
+    "deadline": "想用舊比例換，2026-12-31 前申請，官方作業至少 4 至 6 週，別拖到最後。",
+    "caveat": "兌換只能入正卡持卡人本人的會員帳號。",
+    "source_url": "https://www.cathaybk.com.tw/cathaybk/promo/event/credit-card/discount/2027/pointannounceInfo/index.html",
+    "checked_at": "2026-12-19",
+    "valid_until": "2026-12-26"
+  },
+  "evidence": [
+    {
+      "excerpt": "國泰世華 2027 年小樹點權益公告列：長榮哩程 380 點兌換 1,000 哩、華夏哩程 1,000 點兌換 1,000 哩、亞洲萬里通里數 390 點兌換 1,000 里數、法航荷航藍天飛行 500 點兌換 1,000 哩數；里程表未分世界卡與其他卡。",
+      "field": "bonus_or_value",
+      "official_url": "https://www.cathaybk.com.tw/cathaybk/promo/event/credit-card/discount/2027/pointannounceInfo/index.html"
+    },
+    {
+      "excerpt": "公告活動期間是 2027/1/1 至 2027/12/31，未特別標註的兌換比例優惠期間也是 2027/1/1 至 2027/12/31。",
+      "field": "dates",
+      "official_url": "https://www.cathaybk.com.tw/cathaybk/promo/event/credit-card/discount/2027/pointannounceInfo/index.html"
+    },
+    {
+      "excerpt": "公告寫航空里程與飯店積分轉換只能入信用卡正卡持卡人本人的會員卡號，作業時間自申請起至少 4 至 6 週。",
+      "field": "eligibility",
+      "official_url": "https://www.cathaybk.com.tw/cathaybk/promo/event/credit-card/discount/2027/pointannounceInfo/index.html"
+    }
+  ],
+  "checks": {
+    "fact": {
+      "status": "pass",
+      "note": "數字與國泰世華官方 2027 小樹點公告一致，航司逐家寫明；Muse 2026-12-19 核對旁白稿與核准檔一致。"
+    },
+    "originality": {
+      "status": "pass",
+      "note": "與 2026-12-13 長影片同主題，但為 Shorts 版腳本重寫、不同剪輯，非重複內容。"
+    },
+    "copyright": {
+      "status": "pass",
+      "note": "背景音樂 The Swan（The Soundlings）為 YouTube 音樂庫授權；無第三方 logo，僅文字卡片與 Azure 曉臻配音。"
+    },
+    "sensitive": {
+      "status": "pass",
+      "note": "僅陳述換哩比例變化與年底前盤點建議，無敏感內容。"
+    },
+    "quality": {
+      "status": "pass",
+      "note": "74.9 秒；Muse 抽查 4 幀卡片文字完整、字幕阿拉伯數字、音量均值 -18.8 dB。LEE 2026-12-19 看片放行（「哦」發音確認）。"
+    }
+  },
+  "status": "approved",
+  "decision": {
+    "result": "approved",
+    "by": "LEE",
+    "at": "2026-12-19T14:40:32.033Z",
+    "note": "手動橋接句試播版 d359ad9 審核通過；乾淨版待再次放行後才核准公開發布。"
+  },
+  "publication_approved": false
+}
