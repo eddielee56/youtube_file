@@ -5,10 +5,10 @@
   "publication_approved": false,
   "auto_upload": false,
   "narration_sha256": "3e9d3c95ed5f50cd7cc18ab9574a2c20ece469633547fb45698fb64e7b59fa92",
-  "mp4_path": "C:\\Users\\eddie\\youtube_file\\AutoRender_V21\\output\\DEMO_v42_cathay_cube_points_miles_2027_v70\\AutoRender_V21_DEMO_VOICE_NOT_FOR_PUBLISHING.mp4",
+  "mp4_path": "C:\\Users\\eddie\\youtube_file\\AutoRender_V21\\output\\DEMO_v42_cathay_cube_points_miles_2027_v70\\AutoRender_V2_READY_FOR_REVIEW.mp4",
   "audio_sha256": "34846bf5b607c059627e57fff777492238945e3b98e000ad02fc8f24d682187b",
   "render_revision": "v70",
-  "reused_voice": false,
+  "reused_voice": true,
   "background_music": {
     "event_key": "hotel_transfer|cathay|50|da66ef9d39be2963be",
     "file": "The Swan - The Soundlings.mp3",
@@ -40,5 +40,8 @@
       "mixed_peak_dbfs": -3.9
     }
   },
-  "created_at": "2026-12-19T14:34:34.729272+00:00"
+  "created_at": "2026-12-19T15:01:04.814276+00:00",
+  "clean": true,
+  "mp4_sha256": "3ef2053527ae3c53981aa9d85ec52642a9a9f42a7d8dcca19255137e1161fad5",
+  "voice_source": "C:\\Users\\eddie\\youtube_file\\AutoRender_V21\\output\\DEMO_v42_cathay_cube_points_miles_2027_v70"
 }
