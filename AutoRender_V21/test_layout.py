@@ -1,7 +1,9 @@
 """Subtitle revision regressions, without speech or network calls."""
 from pathlib import Path
+import shutil
 import tempfile
 import unittest
+import wave
 from PIL import Image, ImageDraw
 
 import autorender_v21_preview as renderer
@@ -131,6 +133,77 @@ class SubtitleLayout(unittest.TestCase):
             self.assertNotIn('&H80&',dialogue)
             self.assertIn('\\NReward Points',dialogue)
             self.assertGreaterEqual(renderer.H-renderer.CAPTION_BOTTOM,200)
+
+
+class SceneMotion(unittest.TestCase):
+    offer = dict(type='credit_card', title='Chase → Virgin Atlantic', checked_at='2026-12-21',
+                 hook='Scene opening', program='General information', headline='Second scene',
+                 benefit='Details', eligibility='Eligibility', deadline='Deadline',
+                 caveat='Conditions', conclusion='Conclusion')
+
+    def test_palette_gradient_and_text_contrast(self):
+        def luminance(rgb):
+            channels = [channel / 255 for channel in rgb]
+            linear = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055)**2.4 for c in channels]
+            return sum(c * weight for c, weight in zip(linear, (0.2126, 0.7152, 0.0722)))
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            colors = []
+            scene = renderer.scenes(self.offer)[0]
+            for index in range(6):
+                path = renderer.card(self.offer, scene, index, root, demo=True)
+                original = path.read_bytes()
+                with Image.open(path) as card:
+                    accent = card.getpixel((250, 223))
+                    colors.append(accent)
+                    self.assertEqual(accent, card.getpixel((50, 809)))
+                    self.assertNotEqual(card.getpixel((15, 15)), card.getpixel((525, 945)))
+                    self.assertNotEqual(card.getpixel((50, 245)), card.getpixel((490, 625)))
+                    for background in (card.getpixel((50, 245)), card.getpixel((490, 625))):
+                        for foreground in (renderer.WHITE, (202,218,236)):
+                            self.assertGreaterEqual((luminance(foreground)+0.05)/(luminance(background)+0.05), 4.5)
+                    for background in (card.getpixel((40, 65)), card.getpixel((17, 145))):
+                        self.assertGreaterEqual((luminance(accent)+0.05)/(luminance(background)+0.05), 4.5)
+                self.assertEqual(renderer.card(self.offer, scene, index, root, demo=True).read_bytes(), original)
+            self.assertEqual(len(set(colors)), 6)
+
+    @unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'), 'FFmpeg required')
+    def test_motion_preserves_dimensions_timing_and_detects_missing_ink(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            timings = [dict(start=index, end=index+1) for index in range(6)]
+            with wave.open(str(root / 'narration.wav'), 'wb') as voice:
+                voice.setparams((1, 2, 24000, 0, 'NONE', 'not compressed'))
+                voice.writeframes(bytes(6 * 24000 * 2))
+            renderer.ass_subs([dict(start=0.1, end=0.9, text='Stationary subtitle')], root)
+            for demo in (True, False):
+                with self.subTest(demo=demo):
+                    movie = renderer.make_video(self.offer, root, timings, demo, demo_voice=demo)
+                    segment = root / 'clip_01.mp4'
+                    self.assertAlmostEqual(renderer.duration(movie), 6.0, places=2)
+                    images = sorted(root.glob('scene_*.png'))
+                    first = renderer.read_frame(['-i', str(segment)])
+                    last = renderer.read_frame(['-ss', '0.95', '-i', str(segment)])
+                    self.assertEqual(len(first), renderer.W * renderer.H)
+                    self.assertEqual(len(last), len(first))
+                    self.assertNotEqual(first, last)
+                    # Compare the actual burned-in glyphs late and early in the same scene.
+                    def subtitle_positions(second):
+                        pixels = renderer.read_frame(['-ss', second, '-i', str(movie)])
+                        start = renderer.CAPTION_TOP * renderer.W
+                        stop = renderer.CAPTION_BOTTOM * renderer.W
+                        return {i for i, pixel in enumerate(pixels[start:stop]) if pixel >= 180}
+
+                    early, late = subtitle_positions('0.2'), subtitle_positions('0.8')
+                    self.assertGreater(len(early & late), 20)
+                    self.assertGreater(len(early & late) / len(early | late), 0.97)
+                    damaged = root / 'missing-ink.mp4'
+                    renderer.cmd(['ffmpeg', '-v', 'error', '-y', '-i', str(segment),
+                                  '-vf', 'drawbox=x=30:y=245:w=480:h=345:color=black:t=fill',
+                                  '-c:v', 'libx264', str(damaged)])
+                    with self.assertRaisesRegex(ValueError, '場景 01.*缺字'):
+                        renderer.verify_rendered_cards(damaged, images[:1], [renderer.FPS])
 
 
 if __name__=='__main__':

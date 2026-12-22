@@ -15,7 +15,11 @@ from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parent
 W,H,FPS = 540,960,30
-WHITE=(245,247,255); MUTED=(161,177,200); BG=(12,20,40); CYAN=(60,209,232)
+WHITE=(245,247,255); MUTED=(161,177,200); BG=(12,20,40)
+SCENE_ACCENTS = (
+    (103, 208, 222), (180, 157, 230), (239, 169, 119),
+    (115, 209, 171), (227, 151, 181), (229, 199, 116),
+)
 VALID_TYPES={'credit_card':'信用卡優惠','transfer_bonus':'點數轉點加成','award_flight':'機票哩程兌換','hotel_to_airline':'飯店點數與航空哩程'}
 CAPTION_TOP,CAPTION_BOTTOM,CAPTION_MARGIN_V=658,752,218
 CAPTION_STYLE=f'Style: Main,Microsoft JhengHei,26,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,1,0,0,0,100,100,0,0,1,3,0,2,38,38,{CAPTION_MARGIN_V},1'
@@ -186,14 +190,21 @@ def card_text_layout(draw,heading,detail):
     raise ValueError('資訊卡文字超出可讀範圍，停止輸出，請調整文案')
 
 
+def scene_gradient(size, base, accent):
+    vertical = Image.linear_gradient('L')
+    horizontal = vertical.transpose(Image.Transpose.ROTATE_90)
+    ramp = Image.blend(vertical, horizontal, 0.42).resize(size)
+    tint = tuple(round(start + (end - start) * 0.12) for start, end in zip(base, accent))
+    return Image.composite(Image.new('RGB', size, tint), Image.new('RGB', size, base), ramp)
+
+
 def card(x,scene,index,d,demo=False):
-    im=Image.new('RGB',(W,H),BG); dr=ImageDraw.Draw(im)
-    # Dark navy gradient with teal accent, designed for legibility.
-    for y in range(H):
-        r=y/(H-1); dr.line((0,y,W,y),fill=(int(12+12*r),int(22+13*r),int(46+14*r)))
+    accent = SCENE_ACCENTS[index % len(SCENE_ACCENTS)]
+    im = scene_gradient((W,H), BG, accent)
+    dr = ImageDraw.Draw(im)
     dr.rounded_rectangle((30,38,510,95),radius=20,fill=(27,54,78))
-    dr.text((49,50),VALID_TYPES[x['type']],font=font(24,True),fill=CYAN)
-    dr.text((34,137),scene['tag'],font=font(24),fill=MUTED)
+    dr.text((49,50),VALID_TYPES[x['type']],font=font(24,True),fill=accent)
+    dr.text((34,137),scene['tag'],font=font(24),fill=accent)
     logos=x.get('brand_logos',[])
     if logos and len(logos)!=2:raise ValueError('合作品牌需要兩個官方標誌檔案')
     for logo_path,left,fill in zip(logos,(288,404),((10,18,34),(255,255,255))):
@@ -202,8 +213,11 @@ def card(x,scene,index,d,demo=False):
             logo=source.convert('RGBA')
         logo.thumbnail((84,76),Image.Resampling.LANCZOS)
         im.paste(logo,(left+(100-logo.width)//2,110+(92-logo.height)//2),logo)
-    dr.rounded_rectangle((30,218,510,640),radius=28,fill=(24,43,71))
-    dr.rounded_rectangle((30,218,510,228),radius=5,fill=CYAN)
+    panel = scene_gradient((481,423), (24,43,71), accent)
+    mask = Image.new('L', panel.size)
+    ImageDraw.Draw(mask).rounded_rectangle((0,0,480,422), radius=28, fill=255)
+    im.paste(panel, (30,218), mask)
+    dr.rounded_rectangle((30,218,510,228),radius=5,fill=accent)
     ft,ft2,hl,dl,heading_step,detail_step,detail_y=card_text_layout(dr,scene['heading'],scene['detail'])
     yy=264
     for line in hl:
@@ -215,7 +229,7 @@ def card(x,scene,index,d,demo=False):
         yy += detail_step
     dr.text((34,770),'官方資訊需核對活動條款',font=font(20),fill=MUTED)
     dr.rounded_rectangle((32,805,508,814),radius=5,fill=(48,70,93))
-    dr.rounded_rectangle((32,805,32+int(476*(index+1)/6),814),radius=5,fill=CYAN)
+    dr.rounded_rectangle((32,805,32+int(476*(index+1)/6),814),radius=5,fill=accent)
     # Two-line captions occupy their own band, clear of the source note and metadata.
     dr.rounded_rectangle((30,CAPTION_TOP,510,CAPTION_BOTTOM),radius=14,fill=(14,28,47))
     footer_font, footer_lines, footer_step = footer_layout(dr, x['title'])
@@ -296,30 +310,47 @@ def music_mix_filters(duration_s,settings):
     ]
 
 
+def camera_filter(index, frames, frame='on'):
+    progress = f'({frame}/{max(frames - 1, 1)})'
+    if index % 2:
+        progress = f'(1-{progress})'
+    # Work at higher resolution so the camera moves in subpixel increments.
+    # Anchor vertically near the footer to keep the date line inside the frame.
+    return (f'scale={W*3}:{H*3}:flags=lanczos,format=yuv444p,'
+            f"zoompan=z='1+0.04*{progress}':x='(iw-iw/zoom)/2':y='(ih-ih/zoom)*0.88':"
+            f'd={frames if frame == "on" else 1}:s={W}x{H}:fps={FPS},format=yuv420p')
+
+
+def read_frame(args):
+    return subprocess.run(
+        ['ffmpeg', '-v', 'error', *args, '-frames:v', '1', '-f', 'rawvideo',
+         '-pix_fmt', 'gray', '-threads', '1', 'pipe:1'],
+        capture_output=True, check=True,
+    ).stdout
+
+
 def verify_rendered_cards(movie, images, frame_counts):
     # Compare bright glyph pixels against the original card after decoding the actual MP4.
     # The caption band is separate because FFmpeg overlays timed captions there.
     frame_start = 0
-    for index, (path, frames) in enumerate(zip(images, frame_counts, strict=True), 1):
-        timestamp = (frame_start + frames // 2) / FPS
+    for index, (path, frames) in enumerate(zip(images, frame_counts, strict=True)):
+        middle = frames // 2
+        timestamp = (frame_start + middle) / FPS
         frame_start += frames
-        decoded = subprocess.run(
-            ['ffmpeg', '-v', 'error', '-ss', f'{timestamp:.6f}', '-i', str(movie),
-             '-map', '0:v:0', '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'gray', '-threads', '1', 'pipe:1'],
-            capture_output=True, check=True,
-        ).stdout
-        if len(decoded) != W * H:
-            raise ValueError(f'場景 {index:02} 無法抽取完整影片畫格')
+        decoded = read_frame(['-ss', f'{timestamp:.6f}', '-i', str(movie), '-map', '0:v:0'])
+        reference = read_frame(['-i', str(path), '-vf', camera_filter(index, frames, middle)])
+        if len(decoded) != W * H or len(reference) != W * H:
+            raise ValueError(f'場景 {index+1:02} 無法抽取完整影片畫格')
         actual = Image.frombytes('L', (W, H), decoded)
-        with Image.open(path) as original:
-            expected = original.convert('L')
-        for label, bounds in [('標題與內文', (32, 229, 508, 640)), ('頁尾', (30, 880, 510, 925))]:
+        expected = Image.frombytes('L', (W, H), reference)
+        # Regions include the maximum camera displacement and exclude the fixed ASS band.
+        for label, bounds in [('標題與內文', (20, 214, 520, 650)), ('頁尾與查核日期', (19, 878, 521, 960))]:
             # Allow normal codec and color conversion differences, but reject missing glyph strokes.
             reference_ink = expected.crop(bounds).point(lambda value: 255 if value >= 160 else 0)
             absent_ink = actual.crop(bounds).point(lambda value: 255 if value < 105 else 0)
             missing = ImageChops.multiply(reference_ink, absent_ink)
             if missing.histogram()[255] > 12:
-                raise ValueError(f'場景 {index:02} {label}在影片畫格中缺字或遭裁切')
+                raise ValueError(f'場景 {index+1:02} {label}在影片畫格中缺字或遭裁切')
 
 
 def make_video(x,d,scene_timing,demo, demo_voice=False):
@@ -336,7 +367,7 @@ def make_video(x,d,scene_timing,demo, demo_voice=False):
         segment=d/f'clip_{i+1:02}.mp4'
         frames=round(dur*FPS)
         frame_counts.append(frames)
-        cmd(['ffmpeg','-hide_banner','-loglevel','error','-y','-loop','1','-framerate',str(FPS),'-i',str(img),'-frames:v',str(frames),'-vf','format=yuv420p','-c:v','libx264','-preset','ultrafast','-crf','24','-r',str(FPS),str(segment)])
+        cmd(['ffmpeg','-hide_banner','-loglevel','error','-y','-i',str(img),'-frames:v',str(frames),'-vf',camera_filter(i,frames),'-c:v','libx264','-preset','ultrafast','-crf','24','-r',str(FPS),str(segment)])
         parts.append(segment)
     concat=d/'concat.txt'; concat.write_text(''.join("file '"+p.name+"'\n" for p in parts),encoding='utf-8')
     vid=d/'video_silent.mp4'
