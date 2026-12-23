@@ -15,10 +15,15 @@ from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parent
 W,H,FPS = 540,960,30
-WHITE=(245,247,255); MUTED=(161,177,200); BG=(12,20,40)
-SCENE_ACCENTS = (
-    (103, 208, 222), (180, 157, 230), (239, 169, 119),
-    (115, 209, 171), (227, 151, 181), (229, 199, 116),
+WHITE = (255, 255, 255)
+INK = (18, 18, 22)
+SCENE_PALETTES = (
+    ((18, 18, 22), (194, 255, 67)),
+    ((230, 40, 40), (255, 229, 96)),
+    ((20, 140, 160), (194, 255, 247)),
+    ((120, 60, 200), (230, 204, 255)),
+    ((20, 160, 90), (218, 255, 112)),
+    ((240, 150, 30), (255, 241, 174)),
 )
 VALID_TYPES={'credit_card':'信用卡優惠','transfer_bonus':'點數轉點加成','award_flight':'機票哩程兌換','hotel_to_airline':'飯店點數與航空哩程'}
 CAPTION_TOP,CAPTION_BOTTOM,CAPTION_MARGIN_V=658,752,218
@@ -150,11 +155,11 @@ def lines_fit(draw, text, ft, maxw, maxlines=6, preserve_spaces=False):
     return lines
 
 
-def draw_checked(draw, position, text, ft, fill, bounds, label):
-    left, top, right, bottom = draw.textbbox(position, text, font=ft)
+def draw_checked(draw, position, text, ft, fill, bounds, label, *, stroke=0):
+    left, top, right, bottom = draw.textbbox(position, text, font=ft, stroke_width=stroke)
     if not (bounds[0] <= left <= right <= bounds[2] and bounds[1] <= top <= bottom <= bounds[3]):
         raise ValueError(f'{label}超出文字框：{text}')
-    draw.text(position, text, font=ft, fill=fill)
+    draw.text(position, text, font=ft, fill=fill, stroke_width=stroke, stroke_fill=INK)
 
 
 def footer_layout(draw, title):
@@ -171,40 +176,44 @@ def footer_layout(draw, title):
     raise ValueError('頁尾標題超出可讀範圍：' + title)
 
 
-def card_text_layout(draw,heading,detail):
-    for heading_size,detail_size in ((39,27),(36,25),(33,23),(30,21)):
-        heading_font=font(heading_size,True)
-        detail_font=font(detail_size)
+def card_text_layout(draw, heading, detail):
+    heading_sizes = [(size, 442) for size in range(96, 55, -2)]
+    heading_sizes.append((56, 635))  # Condense long headings without reducing glyph height.
+    for heading_size, heading_width in heading_sizes:
+        heading_font = font(heading_size, True)
         try:
-            heading_lines=lines_fit(draw,heading,heading_font,428,5)
-            paragraphs=re.sub(r'(?<=[，；。])(?=.)','\n',detail)
-            try:detail_lines=lines_fit(draw,paragraphs,detail_font,420,6)
-            except ValueError:detail_lines=lines_fit(draw,detail,detail_font,420,6)
+            heading_lines = lines_fit(draw, heading, heading_font, heading_width, 2)
         except ValueError:
             continue
-        heading_step=round(heading_size*1.55)
-        detail_step=round(detail_size*1.65)
-        detail_y=264+len(heading_lines)*heading_step+22
-        if detail_y+len(detail_lines)*detail_step<=614:
-            return heading_font,detail_font,heading_lines,detail_lines,heading_step,detail_step,detail_y
-    raise ValueError('資訊卡文字超出可讀範圍，停止輸出，請調整文案')
-
-
-def scene_gradient(size, base, accent):
-    vertical = Image.linear_gradient('L')
-    horizontal = vertical.transpose(Image.Transpose.ROTATE_90)
-    ramp = Image.blend(vertical, horizontal, 0.42).resize(size)
-    tint = tuple(round(start + (end - start) * 0.12) for start, end in zip(base, accent))
-    return Image.composite(Image.new('RGB', size, tint), Image.new('RGB', size, base), ramp)
+        heading_step = round(heading_size * 1.1)
+        detail_y = 218 + len(heading_lines) * heading_step + 24
+        for detail_size in (34, 32, 30):
+            detail_font = font(detail_size)
+            detail_step = round(detail_size * 1.25)
+            max_lines = (626 - detail_y) // detail_step
+            if max_lines < 1:
+                continue
+            paragraphs = re.sub(r'(?<=[，；。])(?=.)', '\n', detail)
+            for candidate in (paragraphs, detail):
+                try:
+                    detail_lines = lines_fit(draw, candidate, detail_font, 412, max_lines)
+                except ValueError:
+                    continue
+                return heading_font, detail_font, heading_lines, detail_lines, heading_step, detail_step, detail_y
+    raise ValueError('大字版資訊卡文字超出可讀範圍：標題最多兩行、最小 56px；請調整分鏡文案')
 
 
 def card(x,scene,index,d,demo=False):
-    accent = SCENE_ACCENTS[index % len(SCENE_ACCENTS)]
-    im = scene_gradient((W,H), BG, accent)
+    background, accent = SCENE_PALETTES[index % len(SCENE_PALETTES)]
+    im = Image.new('RGB', (W, H), background)
     dr = ImageDraw.Draw(im)
-    dr.rounded_rectangle((30,38,510,95),radius=20,fill=(27,54,78))
-    dr.text((49,50),VALID_TYPES[x['type']],font=font(24,True),fill=accent)
-    dr.text((34,137),scene['tag'],font=font(24),fill=accent)
+    dr.ellipse((391,-111,618,116), fill=accent)
+    type_font = font(24, True)
+    type_label = VALID_TYPES[x['type']]
+    pill_right = 69 + round(dr.textlength(type_label, font=type_font))
+    dr.rounded_rectangle((34,40,pill_right,94), radius=27, fill=accent)
+    dr.text((51,49), type_label, font=type_font, fill=INK)
+    dr.text((34,137), scene['tag'], font=font(24), fill=WHITE, stroke_width=2, stroke_fill=INK)
     logos=x.get('brand_logos',[])
     if logos and len(logos)!=2:raise ValueError('合作品牌需要兩個官方標誌檔案')
     for logo_path,left,fill in zip(logos,(288,404),((10,18,34),(255,255,255))):
@@ -213,30 +222,32 @@ def card(x,scene,index,d,demo=False):
             logo=source.convert('RGBA')
         logo.thumbnail((84,76),Image.Resampling.LANCZOS)
         im.paste(logo,(left+(100-logo.width)//2,110+(92-logo.height)//2),logo)
-    panel = scene_gradient((481,423), (24,43,71), accent)
-    mask = Image.new('L', panel.size)
-    ImageDraw.Draw(mask).rounded_rectangle((0,0,480,422), radius=28, fill=255)
-    im.paste(panel, (30,218), mask)
-    dr.rounded_rectangle((30,218,510,228),radius=5,fill=accent)
     ft,ft2,hl,dl,heading_step,detail_step,detail_y=card_text_layout(dr,scene['heading'],scene['detail'])
-    yy=264
-    for line in hl:
-        draw_checked(dr, (55, yy), line, ft, WHITE, (32, 229, 508, 640), f'場景 {index+1:02} 標題')
-        yy += heading_step
-    yy=detail_y
-    for line in dl:
-        draw_checked(dr, (56, yy), line, ft2, (202,218,236), (32, 229, 508, 640), f'場景 {index+1:02} 內文')
-        yy += detail_step
-    dr.text((34,770),'官方資訊需核對活動條款',font=font(20),fill=MUTED)
-    dr.rounded_rectangle((32,805,508,814),radius=5,fill=(48,70,93))
+    heading_boxes = [dr.textbbox((0, 0), line, font=ft, stroke_width=3) for line in hl]
+    heading_width = max(right - left for left, _, right, _ in heading_boxes)
+    heading = Image.new('RGBA', (heading_width + 12, detail_y - 226))
+    heading_draw = ImageDraw.Draw(heading)
+    for row, line in enumerate(hl):
+        left, top, _, _ = heading_boxes[row]
+        draw_checked(heading_draw, (6 - left, row * heading_step + 3 - top), line, ft, WHITE if row == 0 else accent,
+                     (0, 0, heading.width, heading.height), f'場景 {index+1:02} 標題', stroke=3)
+    if heading.width > 460:
+        heading = heading.resize((460, heading.height), Image.Resampling.LANCZOS)
+    im.paste(heading, (41,218), heading)
+    dr.rounded_rectangle((32,detail_y-12,508,detail_y+len(dl)*detail_step+14), radius=25, fill=WHITE)
+    for row, line in enumerate(dl):
+        draw_checked(dr, (58, detail_y + row * detail_step), line, ft2, INK,
+                     (48, detail_y-3, 492, 645), f'場景 {index+1:02} 內文')
+    dr.text((34,770),'官方資訊需核對活動條款',font=font(20),fill=WHITE,stroke_width=2,stroke_fill=INK)
+    dr.rounded_rectangle((32,805,508,814),radius=5,fill=WHITE)
     dr.rounded_rectangle((32,805,32+int(476*(index+1)/6),814),radius=5,fill=accent)
     # Two-line captions occupy their own band, clear of the source note and metadata.
     dr.rounded_rectangle((30,CAPTION_TOP,510,CAPTION_BOTTOM),radius=14,fill=(14,28,47))
     footer_font, footer_lines, footer_step = footer_layout(dr, x['title'])
     for row, line in enumerate(footer_lines):
-        draw_checked(dr, (34, 885 + row * footer_step), line, footer_font, (170,197,221),
-                     (30, 880, 510, 925), f'場景 {index+1:02} 頁尾')
-    dr.text((34,925),'資料查核：'+x['checked_at'],font=font(18),fill=MUTED)
+        draw_checked(dr, (34, 885 + row * footer_step), line, footer_font, WHITE,
+                     (28, 878, 512, 927), f'場景 {index+1:02} 頁尾', stroke=2)
+    dr.text((34,925),'資料查核：'+x['checked_at'],font=font(18),fill=WHITE,stroke_width=2,stroke_fill=INK)
     if demo:
         dr.rounded_rectangle((42,830,498,870),radius=12,fill=(144,49,51))
         dr.text((75,835),'內部試播｜未核准發布',font=font(24,True),fill=(255,255,255))
@@ -330,7 +341,7 @@ def read_frame(args):
 
 
 def verify_rendered_cards(movie, images, frame_counts):
-    # Compare bright glyph pixels against the original card after decoding the actual MP4.
+    # Compare both light and dark strokes against the camera-aligned reference.
     # The caption band is separate because FFmpeg overlays timed captions there.
     frame_start = 0
     for index, (path, frames) in enumerate(zip(images, frame_counts, strict=True)):
@@ -343,13 +354,11 @@ def verify_rendered_cards(movie, images, frame_counts):
             raise ValueError(f'場景 {index+1:02} 無法抽取完整影片畫格')
         actual = Image.frombytes('L', (W, H), decoded)
         expected = Image.frombytes('L', (W, H), reference)
-        # Regions include the maximum camera displacement and exclude the fixed ASS band.
-        for label, bounds in [('標題與內文', (20, 214, 520, 650)), ('頁尾與查核日期', (19, 878, 521, 960))]:
-            # Allow normal codec and color conversion differences, but reject missing glyph strokes.
-            reference_ink = expected.crop(bounds).point(lambda value: 255 if value >= 160 else 0)
-            absent_ink = actual.crop(bounds).point(lambda value: 255 if value < 105 else 0)
-            missing = ImageChops.multiply(reference_ink, absent_ink)
-            if missing.histogram()[255] > 12:
+        # Exclude the independently overlaid ASS band. Contrast with the
+        # reference detects missing dark detail as well as missing light type.
+        for label, bounds in [('標題與內文', (20, 180, 520, 652)), ('頁尾與查核日期', (19, 878, 521, 960))]:
+            delta = ImageChops.difference(expected.crop(bounds), actual.crop(bounds))
+            if sum(delta.histogram()[56:]) > 32:
                 raise ValueError(f'場景 {index+1:02} {label}在影片畫格中缺字或遭裁切')
 
 

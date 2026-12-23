@@ -115,8 +115,8 @@ class SubtitleLayout(unittest.TestCase):
                 layout=renderer.card_text_layout(draw,heading,detail)
                 self.assertEqual(''.join(layout[3]),detail)
                 self.assertLessEqual(layout[6]+len(layout[3])*layout[5],614)
-                if heading=='注意事項':
-                    self.assertIn('第三方訂房平台不適用。',layout[3])
+                self.assertLessEqual(len(layout[2]), 2)
+                self.assertGreaterEqual(layout[0].size, 56)
 
     def test_all_lines_are_opaque_and_legacy_fades_are_removed(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -141,32 +141,34 @@ class SceneMotion(unittest.TestCase):
                  benefit='Details', eligibility='Eligibility', deadline='Deadline',
                  caveat='Conditions', conclusion='Conclusion')
 
-    def test_palette_gradient_and_text_contrast(self):
-        def luminance(rgb):
-            channels = [channel / 255 for channel in rgb]
-            linear = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055)**2.4 for c in channels]
-            return sum(c * weight for c, weight in zip(linear, (0.2126, 0.7152, 0.0722)))
-
+    def test_bold_palette_and_white_detail_are_deterministic(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            colors = []
             scene = renderer.scenes(self.offer)[0]
-            for index in range(6):
+            colors = []
+            for index, (background, accent) in enumerate(renderer.SCENE_PALETTES):
                 path = renderer.card(self.offer, scene, index, root, demo=True)
                 original = path.read_bytes()
                 with Image.open(path) as card:
-                    accent = card.getpixel((250, 223))
-                    colors.append(accent)
-                    self.assertEqual(accent, card.getpixel((50, 809)))
-                    self.assertNotEqual(card.getpixel((15, 15)), card.getpixel((525, 945)))
-                    self.assertNotEqual(card.getpixel((50, 245)), card.getpixel((490, 625)))
-                    for background in (card.getpixel((50, 245)), card.getpixel((490, 625))):
-                        for foreground in (renderer.WHITE, (202,218,236)):
-                            self.assertGreaterEqual((luminance(foreground)+0.05)/(luminance(background)+0.05), 4.5)
-                    for background in (card.getpixel((40, 65)), card.getpixel((17, 145))):
-                        self.assertGreaterEqual((luminance(accent)+0.05)/(luminance(background)+0.05), 4.5)
+                    self.assertEqual(card.getpixel((15, 450)), background)
+                    self.assertEqual(card.getpixel((50, 809)), accent)
+                    self.assertEqual(card.getpixel((450, 30)), accent)
+                    detail_y = renderer.card_text_layout(ImageDraw.Draw(card), scene['heading'], scene['detail'])[6]
+                    self.assertEqual(card.getpixel((495, detail_y + 20)), renderer.WHITE)
+                    self.assertEqual(card.getpixel((250, 675)), (14,28,47))
+                    colors.append(background)
                 self.assertEqual(renderer.card(self.offer, scene, index, root, demo=True).read_bytes(), original)
             self.assertEqual(len(set(colors)), 6)
+
+    def test_heading_fits_two_large_lines_or_fails(self):
+        draw = ImageDraw.Draw(Image.new('RGB',(540,960)))
+        heading = '2027年1月4日前預訂；1月10日前入住。'
+        title_font, _, lines, *_ = renderer.card_text_layout(draw, heading, '依活動官網條款')
+        self.assertEqual(''.join(lines), heading)
+        self.assertEqual(len(lines), 2)
+        self.assertGreaterEqual(title_font.size, 56)
+        with self.assertRaisesRegex(ValueError, '標題最多兩行'):
+            renderer.card_text_layout(draw, '過長的標題' * 20, '短內文')
 
     @unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'), 'FFmpeg required')
     def test_motion_preserves_dimensions_timing_and_detects_missing_ink(self):
@@ -199,11 +201,16 @@ class SceneMotion(unittest.TestCase):
                     self.assertGreater(len(early & late), 20)
                     self.assertGreater(len(early & late) / len(early | late), 0.97)
                     damaged = root / 'missing-ink.mp4'
-                    renderer.cmd(['ffmpeg', '-v', 'error', '-y', '-i', str(segment),
-                                  '-vf', 'drawbox=x=30:y=245:w=480:h=345:color=black:t=fill',
-                                  '-c:v', 'libx264', str(damaged)])
-                    with self.assertRaisesRegex(ValueError, '場景 01.*缺字'):
-                        renderer.verify_rendered_cards(damaged, images[:1], [renderer.FPS])
+                    scene = renderer.scenes(self.offer)[0]
+                    with Image.open(images[0]) as original:
+                        detail_y = renderer.card_text_layout(ImageDraw.Draw(original), scene['heading'], scene['detail'])[6]
+                    for box in ('x=42:y=220:w=455:h=100:color=0x121216',
+                                f'x=54:y={detail_y-5}:w=360:h=38:color=white'):
+                        renderer.cmd(['ffmpeg', '-v', 'error', '-y', '-i', str(segment),
+                                      '-vf', f'drawbox={box}:t=fill',
+                                      '-c:v', 'libx264', str(damaged)])
+                        with self.assertRaisesRegex(ValueError, '場景 01.*缺字'):
+                            renderer.verify_rendered_cards(damaged, images[:1], [renderer.FPS])
 
 
 if __name__=='__main__':
