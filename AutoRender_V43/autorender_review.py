@@ -35,14 +35,17 @@ def review_path(event_key):
     return repository() / 'reviews' / (quote(event_key, safe='') + '.review.json')
 
 
-@contextlib.contextmanager
 def review_lock(path):
     root = repository()
     gitdir = subprocess.check_output(['git', '-C', str(root), 'rev-parse', '--absolute-git-dir'],
                                     text=True, encoding='utf-8').strip()
     locks = Path(gitdir) / 'autorender-review-locks'
-    locks.mkdir(exist_ok=True)
-    lock_path = locks / (hashlib.sha256(path.name.encode()).hexdigest() + '.lock')
+    return lock_file(locks / (hashlib.sha256(path.name.encode()).hexdigest() + '.lock'))
+
+
+@contextlib.contextmanager
+def lock_file(lock_path):
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
     with lock_path.open('a+b') as stream:
         stream.seek(0, os.SEEK_END)
         if not stream.tell():
@@ -71,8 +74,21 @@ def require_fields(obj, names, label):
 
 
 def validate(record):
-    require_fields(record, ('event_key', 'title', 'program', 'video', 'facts', 'evidence',
-                            'checks', 'status', 'decision', 'publication_approved'), 'review')
+    require_fields({key: value for key, value in record.items()
+                    if key not in ('upload_pack', 'youtube_upload')} if isinstance(record, dict) else record,
+                   ('event_key', 'title', 'program', 'video', 'facts', 'evidence',
+                    'checks', 'status', 'decision', 'publication_approved'), 'review')
+    if 'upload_pack' in record:
+        from autorender_upload import validate_metadata
+        validate_metadata(record['upload_pack'])
+    if 'youtube_upload' in record:
+        from autorender_upload import receipt_details
+        details = record['youtube_upload']
+        require_fields(details, ('video_id', 'mp4_sha256', 'privacy_status', 'uploaded_at', 'youtube_url'),
+                       'youtube_upload')
+        if ('upload_pack' not in record
+                or details != receipt_details(dict(details, event_key=record['event_key']), record['event_key'])):
+            raise scheduler.V43Error('Invalid YouTube upload receipt in review record')
     for field in ('event_key', 'title', 'program'):
         if not isinstance(record[field], str) or not record[field].strip():
             raise scheduler.V43Error('Review text required: ' + field)
@@ -148,7 +164,7 @@ def record_matches_movie(record, digest):
 
 def build_record(offer, movie, repo_path, commit_sha):
     movie, digest = scheduler.validate_movie(movie)
-    scheduler.require_movie_qa(movie, digest)
+    qa = scheduler.require_movie_qa(movie, digest)
     content = subprocess.check_output(['git', '-C', str(repository()), 'show', commit_sha + ':' + repo_path],
                                      stderr=subprocess.DEVNULL)
     if hashlib.sha256(content).hexdigest() != digest:
@@ -172,6 +188,9 @@ def build_record(offer, movie, repo_path, commit_sha):
         'decision': {'result': 'pending', 'by': None, 'at': None, 'note': '等待 Muse 審核頁決定'},
         'publication_approved': False,
     }
+    if qa.get('clean') is True and qa.get('event_key') == offer['event_key']:
+        from autorender_upload import default_metadata
+        record['upload_pack'] = default_metadata(record)
     return validate(record)
 
 
@@ -184,7 +203,13 @@ def prepare_review(record):
         current = read_review(record['event_key'])
         compared = ('title', 'program', 'video', 'facts', 'evidence')
         if current and all(current[name] == record[name] for name in compared):
+            if 'upload_pack' not in current and 'upload_pack' in record:
+                # Legacy decisions did not review any upload details. Request a fresh decision.
+                scheduler.write_json(path, record)
+                return record
             return current
+        if current and 'youtube_upload' in current:
+            raise scheduler.V43Error('This event has already been uploaded')
         scheduler.write_json(path, record)
     return record
 
@@ -198,6 +223,16 @@ def import_muse_review(record, expected_version):
             raise scheduler.V43Error('Prepare the video review record before importing a Muse decision')
         if current['video']['version'] != expected_version or record['video'] != current['video']:
             raise scheduler.V43Error('Video version changed; refresh the Muse review page')
+        if any(record[field] != current[field] for field in ('title', 'program', 'facts', 'evidence')):
+            raise scheduler.V43Error('Review cannot change prepared offer facts')
+        if ('upload_pack' in record) != ('upload_pack' in current):
+            raise scheduler.V43Error('Only a prepared clean review can carry upload metadata')
+        if 'youtube_upload' in record and record['youtube_upload'] != current.get('youtube_upload'):
+            raise scheduler.V43Error('Only the upload helper can record a YouTube upload')
+        if 'youtube_upload' in current:
+            if record['upload_pack'] != current['upload_pack']:
+                raise scheduler.V43Error('Upload metadata is locked after upload')
+            record = dict(record, youtube_upload=current['youtube_upload'])
         scheduler.write_json(path, record)
     return record
 

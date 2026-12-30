@@ -69,3 +69,51 @@ card headings/details must appear in the approved factual text. Scene labels
 and the separately rendered verification-date footer are template metadata.
 The six-card ink check remains enabled, and black/white frames are sampled
 twice per second.
+
+## YouTube upload after LEE approval
+
+Prepare the clean review from a new V42 clean render and its adjacent QA
+report. The report must identify the clean render and the approved event. The
+review JSON then includes an editable `upload_pack`. In the Muse review page,
+display and edit this object before submitting the decision through the
+existing `import-muse-review` command. It holds title, description, tags,
+pinned comment, category, language, audience, AI disclosure, privacy, and
+explicit public approval. The fact fields and pinned video stay fixed.
+Existing reviews without an upload pack remain manual.
+
+Set `AUTORENDER_UPLOAD_CMD` to the Muse helper command using POSIX quoting.
+If unset, upload remains manual. On import of an approved clean review the
+scheduler requires `publication_approved: true`, an approved LEE decision
+and checks marked pass. It calls the helper with one appended argument, the
+absolute path to `upload_pack.json`. The pack contains the metadata plus
+`event_key`, `mp4_sha256`, and the absolute `video_path` of the exact bytes
+from the approved Git revision. It omits the internal `public_approved`
+flag. The helper owns OAuth, YouTube metadata, posting and pinning the
+comment. Do not place credentials in the command, pack or stdout.
+
+The default is `unlisted` and `private` is also available. Set
+`AUTORENDER_YOUTUBE_API_AUDITED=1` only after the YouTube API audit. A public
+upload also requires `privacy_status: "public"` and `public_approved: true`
+in the pack reviewed by LEE. For an existing upload, change visibility on
+the existing YouTube video after approval. An upload retry never creates a
+new copy solely to change visibility.
+
+The helper returns JSON on stdout. On complete success it exits 0 and
+returns `{"video_id":"<11-character ID>","privacy_status":"unlisted"}`, with
+the actual privacy status. If the video was created but a later operation
+failed, return the ID and actual privacy status with a nonzero exit code.
+V43 records the receipt and link and reports the incomplete operation.
+Only return `{"uploaded":false}` with a nonzero exit code when no video was
+created. Stderr is not copied to the review or weekly report.
+
+Use `python AutoRender_V43/autorender_v43.py upload-approved --event-key <key>`
+to retry a confirmed failure or recover writeback from a saved receipt. Keep
+the runtime `state/uploads` directory persistent across jobs. Each event has
+one directory containing the pack, staged video, status, and success receipt.
+The receipt prevents another upload even if the event is re-rendered. A
+timeout or ambiguous helper response leaves `upload_pending.json`. Reconcile
+against YouTube before retrying. If no video exists, clear the pending file.
+If a video exists, restore `upload_receipt.json` with the event key, approved
+MP4 SHA-256, video ID, actual privacy and upload time, then rerun writeback.
+The status and link are written to the weekly report and the review record
+without changing the approval.

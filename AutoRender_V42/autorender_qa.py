@@ -138,7 +138,7 @@ def inspect_frames(movie, duration):
     return f'{count} sampled frames at 2 fps'
 
 
-def check_movie(movie, work, report, facts, scenes, card_error=None):
+def check_movie(movie, work, report, facts, scenes, card_error=None, *, clean=False):
     checks = {}
 
     def check(name, task):
@@ -199,7 +199,8 @@ def check_movie(movie, work, report, facts, scenes, card_error=None):
     report.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(mode='w', dir=report.parent, encoding='utf-8', delete=False) as stream:
         temporary = Path(stream.name)
-        json.dump(dict(status=status, mp4_sha256=movie_digest, checks=checks), stream,
+        json.dump(dict(status=status, mp4_sha256=movie_digest, checks=checks, clean=clean,
+                       event_key=facts.get('event_key')), stream,
                   ensure_ascii=False, indent=2)
     try:
         temporary.replace(report)

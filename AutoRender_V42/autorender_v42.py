@@ -328,13 +328,13 @@ class PreviewQAError(StopV42):
         self.report_path = path
 
 
-def quality_gate(work, out, facts, mapped):
+def quality_gate(work, out, facts, mapped, *, clean=False):
     qa = module('v42_preview_qa', QA_MOD)
     report = out / 'qa_report.json'
 
     def verify(movie, card_error):
         try:
-            qa.check_movie(movie, work, report, facts, mapped, card_error)
+            qa.check_movie(movie, work, report, facts, mapped, card_error, clean=clean)
         except qa.QAFailed as exc:
             raise PreviewQAError(report, exc.reason) from None
 
@@ -391,7 +391,7 @@ def render_clean(v21, options, mapped, facts, folder, revision, music_metadata):
         if file_sha256(work / 'narration.wav') != previous['audio_sha256']:
             raise StopV42('Existing voice audio changed while staging')
         movie = v21.make_video(options, work, timings, demo=False, demo_voice=False,
-                               quality_check=quality_gate(work, out, facts, mapped))
+                               quality_check=quality_gate(work, out, facts, mapped, clean=True))
         updated = dict(previous, clean=True, mp4_path=artifact_path(destination), mp4_sha256=file_sha256(movie),
                        render_revision=render_revision, reused_voice=True, voice_source=artifact_path(source),
                        created_at=dt.datetime.now(dt.timezone.utc).isoformat())

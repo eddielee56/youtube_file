@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """AutoRender V4.3: weekly approved-event internal-preview scheduler.
-No browser verification, no publication or YouTube upload. A reviewed event must
+No browser verification or approval creation. A reviewed event must
 match V3.8's selected event key and pass V3.9 validation at execution time.
 """
 from __future__ import annotations
@@ -154,6 +154,7 @@ def require_movie_qa(movie, digest):
             or any(not isinstance(row, dict) or row.get('status') not in ('pass', 'warn')
                    for row in checks.values())):
         raise V43Error('QA did not pass for this exact MP4')
+    return qa
 
 
 def adopt_preview(receipt_path,reviewed=False,replace=False):
@@ -299,7 +300,21 @@ def switch_weekly_topic(key, offer):
 
 def report(stage,**kwargs):
     data={'checked_at':iso_now(),'stage':stage,'publication_approved':False,'youtube_upload':False,**kwargs}
-    write_json(OUTPUT/'last_weekly_render.json',data)
+    path = OUTPUT/'last_weekly_render.json'
+    from autorender_review import lock_file
+    with lock_file(path.with_suffix('.lock')):
+        if path.is_file():
+            previous = read(path)
+            latest = previous.get('latest_upload')
+            if latest:
+                data['latest_upload'] = latest
+                if latest.get('event_key') == data.get('event_key'):
+                    data['upload_status'] = latest
+                    data['publication_approved'] = latest['publication_approved']
+                    data['youtube_upload'] = 'youtube_url' in latest
+                    if 'youtube_url' in latest:
+                        data['youtube_url'] = latest['youtube_url']
+        write_json(path,data)
     print('V4.3:',stage)
     print('REPORT:',OUTPUT/'last_weekly_render.json')
     return data
@@ -428,7 +443,8 @@ def status():
             if key:
                 for field,value in preview_fields(c,key).items():print(field+':',value)
         finally:c.close()
-    print('Never uploads to YouTube; no publication approvals generated')
+    print('YouTube upload helper:', 'SET' if os.environ.get('AUTORENDER_UPLOAD_CMD', '').strip() else 'manual')
+    print('Publication approvals must come from LEE')
 
 def selftest():
     import tempfile
@@ -471,6 +487,8 @@ def main():
     decision=sub.add_parser('import-muse-review',help='Write a complete Muse review record to the repository')
     decision.add_argument('--file',required=True)
     decision.add_argument('--expected-version',required=True)
+    upload=sub.add_parser('upload-approved',help='Retry or check a LEE-approved clean YouTube upload')
+    upload.add_argument('--event-key',required=True)
     sub.add_parser('validate-reviews',help='Validate the repository review records')
     notification=sub.add_parser('notify',help='Gmail disabled; completion events are handed to Muse')
     notification.add_argument('--dry-run',action='store_true')
@@ -508,6 +526,16 @@ def main():
             import autorender_review
             record=autorender_review.import_muse_review(read(args.file),args.expected_version)
             print('MUSE REVIEW SAVED:',record['status'],autorender_review.review_path(record['event_key']))
+            if 'upload_pack' in record and record['publication_approved']:
+                from autorender_upload import upload_approved
+                result = upload_approved(record['event_key'])
+                print('YOUTUBE:', json.dumps(result, ensure_ascii=False))
+                if result['stage'] == 'UPLOAD_FAILED':return 2
+        elif args.cmd=='upload-approved':
+            from autorender_upload import upload_approved
+            result = upload_approved(args.event_key)
+            print('YOUTUBE:', json.dumps(result, ensure_ascii=False))
+            if result['stage'] in ('UPLOAD_FAILED','UPLOAD_NOT_APPROVED'):return 2
         elif args.cmd=='notify':
             print('GMAIL_DISABLED: completion and failure notifications belong to Muse conversations.')
         return 0
