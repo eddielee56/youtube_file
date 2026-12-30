@@ -6,7 +6,10 @@ import importlib.util
 import io
 import json
 from pathlib import Path
+import os
+import shlex
 import sqlite3
+import sys
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
@@ -18,6 +21,89 @@ import autorender_review as review
 spec = importlib.util.spec_from_file_location('renderer_test', scheduler.V42)
 renderer = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(renderer)
+
+
+class ExternalCommands(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix='provider test ')
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.v21 = renderer.module('v21_provider_test', renderer.RENDER_MOD)
+        env = patch.dict(os.environ, {}, clear=True)
+        env.start()
+        self.addCleanup(env.stop)
+
+    def helper(self, variable, code):
+        script = self.root / 'fake helper.py'
+        script.write_text(code, encoding='utf-8')
+        os.environ[variable] = shlex.join([sys.executable, str(script)])
+
+    def test_gemini_hook_preserves_prompt_and_skips_key(self):
+        facts = dict(event_key='synthetic|fixture', slug='fixture', type='credit_card',
+                     title='測試', program='測試', headline='核准標題',
+                     benefit='核准回饋', eligibility='核准資格', deadline='核准期限',
+                     caveat='核准限制', conclusion='核准結論', publication_approved=False)
+        payload = {'candidates': [{'finishReason': 'STOP', 'content': {
+            'parts': [{'text': json.dumps(renderer.FALLBACK)}]}}]}
+        expected = self.root / 'prompt.txt'
+        expected.write_text(renderer.prompt(facts, {}), encoding='utf-8')
+        self.helper('AUTORENDER_GEMINI_CMD', f"""
+from pathlib import Path
+import sys
+assert sys.argv[1] == {renderer.MODEL!r}
+assert Path(sys.argv[2]).read_bytes() == Path({str(expected)!r}).read_bytes()
+print({json.dumps(payload)!r})
+""")
+        self.assertIsNone(scheduler.secret('gemini'))
+        with patch.object(renderer, 'approved', return_value=facts), patch.object(
+                renderer, 'OUTPUT', self.root), patch.object(
+                renderer, 'http_gemini', side_effect=AssertionError('HTTP called')):
+            folder = renderer.draft('fixture.json')
+        self.assertEqual(renderer.read(folder / 'bridge_fragments.json'), renderer.FALLBACK)
+
+    def test_gemini_command_failure_reports_exit_without_stderr(self):
+        self.helper('AUTORENDER_GEMINI_CMD',
+                    "import sys; print('fixture stderr', file=sys.stderr); sys.exit(7)")
+        with self.assertRaisesRegex(renderer.ProviderCommandError, '^AUTORENDER_GEMINI_CMD exited with code 7$'):
+            renderer.command_gemini(os.environ['AUTORENDER_GEMINI_CMD'], renderer.MODEL, '測試')
+
+    def test_tts_hook_writes_wav_and_captions_without_sdk(self):
+        self.helper('AUTORENDER_TTS_CMD', """
+from pathlib import Path
+import sys, wave
+from xml.etree import ElementTree
+voice = ElementTree.parse(sys.argv[1]).getroot()[0]
+assert voice.attrib['name'] == 'zh-TW-HsiaoChenNeural'
+assert voice.text == '開始 & 測試。'
+with wave.open(sys.argv[2], 'wb') as out:
+    out.setparams((1, 2, 24000, 0, 'NONE', 'not compressed'))
+    out.writeframes(bytes(96000))
+""")
+        self.assertIsNone(scheduler.secret('azure'))
+        with patch.object(self.v21, 'azure_voice', side_effect=AssertionError('SDK called')):
+            timings = self.v21.voice(
+                {'source_url': 'https://example.org'},
+                self.root, [{'heading': '測試', 'narration': '開始 & 測試。', 'text_start': 0}],
+                '開始 & 測試。', demo_voice=True,
+            )
+        self.assertEqual(timings[0]['end'], 2)
+        self.assertTrue((self.root / 'captions.ass').is_file())
+
+    def test_tts_rejects_missing_output_even_with_an_existing_wav(self):
+        (self.root / 'narration.wav').write_bytes(b'old preview')
+        self.helper('AUTORENDER_TTS_CMD', 'pass')
+        with self.assertRaisesRegex(self.v21.TTSCommandError, 'no WAV'):
+            self.v21.command_voice(os.environ['AUTORENDER_TTS_CMD'], '測試', self.root)
+        self.assertEqual((self.root / 'narration.wav').read_bytes(), b'old preview')
+
+    def test_unset_commands_preserve_key_lookup_and_tts_backend(self):
+        os.environ.update(AZURE_SPEECH_KEY='fixture-azure', GEMINI_API_KEY='fixture-gemini')
+        self.assertEqual(scheduler.secret('azure'), 'fixture-azure')
+        self.assertEqual(scheduler.secret('gemini'), 'fixture-gemini')
+        with patch.object(self.v21, 'azure_voice', side_effect=RuntimeError('SDK path')) as sdk:
+            with self.assertRaisesRegex(RuntimeError, 'SDK path'):
+                self.v21.voice({}, self.root, [], '測試', demo_voice=True)
+        sdk.assert_called_once_with('測試')
 
 
 class ManualBridges(unittest.TestCase):
@@ -357,6 +443,24 @@ class DigitalApproval(unittest.TestCase):
         self.assertEqual(scheduler.selected_event(), (self.item['event_key'], None))
         self.assertEqual(scheduler.read(self.weekly.with_name('weekly.json.bak')), self.previous)
         self.assertEqual(self.path.read_bytes(), before)
+
+    def test_command_failure_is_reported_without_key_lookup(self):
+        self.install_record()
+        mock_renderer = Mock()
+        mock_renderer.ProviderCommandError = renderer.ProviderCommandError
+        mock_renderer.render.side_effect = renderer.ProviderCommandError(
+            'AUTORENDER_TTS_CMD exited with code 7')
+        loader = scheduler.load_mod.side_effect
+        with patch.object(scheduler, 'load_mod', side_effect=lambda path, name:
+                          mock_renderer if path == scheduler.V42 else loader(path, name)), patch.dict(
+                os.environ, {'AUTORENDER_GEMINI_CMD': 'fake-gemini',
+                             'AUTORENDER_TTS_CMD': 'fake-tts'}, clear=True):
+            report = scheduler.run_weekly()
+        mock_renderer.draft.assert_called_once_with(
+            self.path, model=scheduler.MODEL, mode='gemini', key=None)
+        self.assertEqual(report['stage'], 'RENDER_FAILED')
+        self.assertEqual(report['reason'], 'AUTORENDER_TTS_CMD exited with code 7')
+        self.assertEqual(scheduler.read(scheduler.OUTPUT / 'last_weekly_render.json'), report)
 
     def test_missing_or_changed_draft_approval_waits(self):
         scheduler.write_json(self.weekly, dict(self.previous, selected_event_key=self.item['event_key'],

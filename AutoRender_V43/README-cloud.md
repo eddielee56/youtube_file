@@ -9,7 +9,8 @@ environment or under another executable name.
 Inject `GEMINI_API_KEY` and `AZURE_SPEECH_KEY` through the scheduler's secret
 store. Set `AZURE_SPEECH_REGION` if the Azure resource is outside East Asia.
 Windows uses the same variables first and falls back to the existing DPAPI
-files. Linux requires the environment variables for an actual weekly render.
+files. Linux requires the environment variables for providers without a
+configured external command.
 Keep credential values out of files and job arguments.
 
 Run `bash AutoRender_V43/run_weekly.sh dry-run` to check the selected topic.
@@ -30,3 +31,22 @@ artifacts on Linux, copy the original video, WAV, captions, narration and
 timeline, and update the receipt's old absolute paths to their corresponding
 checkout-relative paths. Keep the original hashes and Muse review record.
 Muse handles Git commits and pushes after the job.
+
+## External provider commands
+
+Set either command independently to let a configured helper handle credentials.
+V43 skips that provider's key lookup, including DPAPI. Unset a command to
+restore the normal credential path.
+
+- `AUTORENDER_TTS_CMD` receives `<ssml_file> <out_wav>` as appended arguments.
+  It must write 24 kHz, 16-bit, mono PCM RIFF WAV. The SSML uses 曉臻 at the
+  default rate. With WAV-only output, scene and subtitle timing is estimated
+  from text positions. The SDK path uses Azure word boundaries.
+- `AUTORENDER_GEMINI_CMD` receives `<model> <prompt_file>` as appended arguments.
+  It must write the original generateContent response JSON to stdout.
+
+Both input files are UTF-8 and temporary. Commands are split with POSIX
+quoting and executed directly. Quote executable or argument paths that contain
+spaces. On Windows, use forward slashes or single-quote paths with backslashes.
+Keep helper status messages off stdout for Gemini. Failures are reported without
+copying helper stderr or command arguments into logs.

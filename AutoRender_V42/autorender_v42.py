@@ -10,6 +10,7 @@ import re, subprocess, sys, urllib.request, urllib.error
 import random
 import time
 import shutil
+import shlex
 import tempfile
 
 HERE=Path(__file__).resolve().parent
@@ -100,10 +101,49 @@ def prompt(facts, rejected=None):
     return text
 
 
+class ProviderCommandError(StopV42):
+    pass
+
+
+def command_gemini(command, model, prompt_text):
+    with tempfile.TemporaryDirectory(prefix='gemini-') as tmp:
+        prompt_file = Path(tmp) / 'prompt.txt'
+        prompt_file.write_text(prompt_text, encoding='utf-8')
+        try:
+            result = subprocess.run(
+                [*shlex.split(command), model, str(prompt_file)],
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                timeout=60, check=False,
+            )
+        except subprocess.TimeoutExpired:
+            raise ProviderCommandError('AUTORENDER_GEMINI_CMD timed out') from None
+        except (OSError, ValueError):
+            raise ProviderCommandError('AUTORENDER_GEMINI_CMD could not start') from None
+        if result.returncode:
+            raise ProviderCommandError(f'AUTORENDER_GEMINI_CMD exited with code {result.returncode}')
+        try:
+            return json.loads(result.stdout)
+        except ValueError:
+            raise InvalidGeminiResponse('Gemini response body is not valid JSON') from None
+
+
 def gemini(facts,model,key,rejected=None):
     if not re.fullmatch(r'gemini-[A-Za-z0-9.-]{2,75}',model):raise StopV42('Invalid model ID')
+    prompt_text = prompt(facts,rejected)
+    command = os.environ.get('AUTORENDER_GEMINI_CMD', '').strip()
+    payload = command_gemini(command, model, prompt_text) if command else http_gemini(model, key, prompt_text)
+    try:
+        cand=payload['candidates'][0]
+        reason=cand.get('finishReason','')
+        if reason and reason!='STOP':raise InvalidGeminiResponse('Gemini response did not finish normally')
+        raw=''.join(p.get('text','') for p in cand['content']['parts'])
+        return json.loads(raw)
+    except (KeyError,IndexError,ValueError,TypeError,AttributeError):
+        raise InvalidGeminiResponse('Gemini JSON schema or content invalid') from None
+
+def http_gemini(model, key, prompt_text):
     schema={'type':'object','properties':{k:{'type':'string'} for k in BRIDGE_FIELDS},'required':list(BRIDGE_FIELDS)}
-    request={'contents':[{'role':'user','parts':[{'text':prompt(facts,rejected)}]}],
+    request={'contents':[{'role':'user','parts':[{'text':prompt_text}]}],
              'generationConfig':{'responseMimeType':'application/json','responseJsonSchema':schema,
                                  'temperature':0.35,'maxOutputTokens':2048}}
     url=f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent'
@@ -129,14 +169,8 @@ def gemini(facts,model,key,rejected=None):
         delay=2**(attempt+1)+random.uniform(0,1)
         print(f'{failure}; retry {attempt+1}/3 in {delay:.1f}s',flush=True)
         time.sleep(delay)
-    try:
-        cand=payload['candidates'][0]
-        reason=cand.get('finishReason','')
-        if reason and reason!='STOP':raise InvalidGeminiResponse('Gemini response did not finish normally')
-        raw=''.join(p.get('text','') for p in cand['content']['parts'])
-        return json.loads(raw)
-    except (KeyError,IndexError,ValueError,TypeError,AttributeError):
-        raise InvalidGeminiResponse('Gemini JSON schema or content invalid') from None
+    return payload
+
 
 def fallback_bridges(facts):
     return validate_bridges(dict(FALLBACK, hook=FALLBACK_HOOKS.get(facts['type'], FALLBACK['hook'])))
@@ -222,10 +256,11 @@ def draft(input_path,model=MODEL,mode='gemini',key=None,*,bridges_path=None):
         bridges=validate_bridges(read(bridges_path))
         generator='MANUAL_REVIEWED_BRIDGES'
     elif mode=='gemini':
-        key=key or os.environ.get('GEMINI_API_KEY','').strip()
-        if not key and sys.stdin.isatty():
-            key=getpass.getpass('Gemini API key (hidden): ').strip()
-        if not key:raise StopV42('Missing Gemini API key')
+        if not os.environ.get('AUTORENDER_GEMINI_CMD', '').strip():
+            key=key or os.environ.get('GEMINI_API_KEY','').strip()
+            if not key and sys.stdin.isatty():
+                key=getpass.getpass('Gemini API key (hidden): ').strip()
+            if not key:raise StopV42('Missing Gemini API key')
         bridges,substitutions=generate_bridges(facts,model,key)
         generator='GEMINI_WITH_LOCAL_FALLBACK' if substitutions else 'GEMINI_REVIEW_REQUIRED'
     else:bridges=fallback_bridges(facts)
@@ -414,7 +449,10 @@ def render(input_path,reuse_voice=False,revision=None,*,clean=False):
         timings=read(out/'timeline.json')['scenes']
         if len(timings)!=len(items):raise StopV42('Existing timeline scene count differs')
     else:
-        timings=v21.voice(x,out,items,script,demo_voice=True)
+        try:
+            timings=v21.voice(x,out,items,script,demo_voice=True)
+        except v21.TTSCommandError as exc:
+            raise ProviderCommandError(str(exc)) from None
     movie=v21.make_video(x,out,timings,True,demo_voice=True)
     save(folder/'render_receipt.json',{'event_key':facts['event_key'],'snapshot_sha256':canonical_sha(facts),
         'preview_only':True,'publication_approved':False,'auto_upload':False,

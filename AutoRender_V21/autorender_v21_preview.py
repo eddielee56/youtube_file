@@ -12,6 +12,8 @@ from __future__ import annotations
 import argparse, datetime as dt, getpass, json, math, os, re, shutil, subprocess, sys, textwrap, wave
 from pathlib import Path
 from functools import lru_cache
+import shlex, tempfile
+from xml.sax.saxutils import escape
 from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parent
@@ -446,15 +448,60 @@ def make_video(x,d,scene_timing,demo, demo_voice=False):
     if demo_voice: print('【示範影片，非真實優惠，禁止當成有效優惠公開發布】')
     return output
 
-def voice(x,d,s,script, demo_voice=False):
-    if not demo_voice: check_publishable(x)
+SPEECH_VOICE = 'zh-TW-HsiaoChenNeural'
+
+
+class TTSCommandError(RuntimeError):
+    pass
+
+
+def command_voice(command, script, directory):
+    with tempfile.TemporaryDirectory(prefix='tts-', dir=directory) as tmp:
+        ssml = Path(tmp) / 'narration.ssml'
+        audio = Path(tmp) / 'narration.wav'
+        ssml.write_text(
+            '<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="zh-TW">'
+            f'<voice name="{SPEECH_VOICE}">{escape(script)}</voice></speak>',
+            encoding='utf-8',
+        )
+        try:
+            result = subprocess.run(
+                [*shlex.split(command), str(ssml.resolve()), str(audio.resolve())],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                timeout=180, check=False,
+            )
+        except subprocess.TimeoutExpired:
+            raise TTSCommandError('AUTORENDER_TTS_CMD timed out') from None
+        except (OSError, ValueError):
+            raise TTSCommandError('AUTORENDER_TTS_CMD could not start') from None
+        if result.returncode:
+            raise TTSCommandError(f'AUTORENDER_TTS_CMD exited with code {result.returncode}')
+        if not audio.is_file() or not audio.stat().st_size:
+            raise TTSCommandError('AUTORENDER_TTS_CMD produced no WAV or an empty WAV')
+        try:
+            with wave.open(str(audio), 'rb') as wav:
+                frames = wav.getnframes()
+                if (wav.getframerate(), wav.getsampwidth(), wav.getnchannels()) != (24000, 2, 1):
+                    raise ValueError
+                if not frames or len(wav.readframes(frames)) != 2 * frames:
+                    raise ValueError
+        except (wave.Error, EOFError, OSError, ValueError):
+            raise TTSCommandError('AUTORENDER_TTS_CMD must produce a valid 24 kHz 16-bit mono PCM WAV') from None
+        audio.replace(directory / 'narration.wav')
+    # The WAV-only helper has no Azure Word Boundary events. Map text offsets to audio time.
+    duration = frames / 24000
+    return [{'offset': offset, 'time': duration * offset / len(script)}
+            for offset in range(len(script) + 1)]
+
+
+def azure_voice(script):
     key=os.environ.get('AZURE_SPEECH_KEY', '').strip()
     if not key and sys.stdin.isatty():
         key=getpass.getpass('輸入 Azure Speech API Key（輸入不顯示）：').strip()
     if not key:raise ValueError('未提供 Azure Key')
     import azure.cognitiveservices.speech as speechsdk
     cfg=speechsdk.SpeechConfig(subscription=key,region=os.environ.get('AZURE_SPEECH_REGION') or 'eastasia')
-    cfg.speech_synthesis_voice_name='zh-TW-HsiaoChenNeural'
+    cfg.speech_synthesis_voice_name=SPEECH_VOICE
     cfg.set_speech_synthesis_output_format(speechsdk.SpeechSynthesisOutputFormat.Riff24Khz16BitMonoPcm)
     syn=speechsdk.SpeechSynthesizer(speech_config=cfg,audio_config=None)
     events=[]
@@ -466,7 +513,17 @@ def voice(x,d,s,script, demo_voice=False):
         raise RuntimeError('Azure 配音失敗；請檢查區域、憑證與服務狀態。')
     data=bytes(result.audio_data)
     if data[:4]!=b'RIFF':raise RuntimeError('Azure 未回傳有效 WAV')
-    (d/'narration.wav').write_bytes(data)
+    return data, events
+
+
+def voice(x,d,s,script, demo_voice=False):
+    if not demo_voice: check_publishable(x)
+    command = os.environ.get('AUTORENDER_TTS_CMD', '').strip()
+    if command:
+        events = command_voice(command, script, d)
+    else:
+        data, events = azure_voice(script)
+        (d/'narration.wav').write_bytes(data)
     with wave.open(str(d/'narration.wav'),'rb') as w: total=w.getnframes()/w.getframerate()
     events.sort(key=lambda e:e['offset'])
     if len(events)<len(s):raise RuntimeError('不足以取得每場景時間戳，停止輸出。')
@@ -501,7 +558,8 @@ def voice(x,d,s,script, demo_voice=False):
         ms=round(t*1000);h,ms=divmod(ms,3600000);m,ms=divmod(ms,60000);ss,ms=divmod(ms,1000)
         return f'{h:02}:{m:02}:{ss:02},{ms:03}'
     (d/'captions.srt').write_text('\n\n'.join(f'{i}\n{srttime(c["start"])} --> {srttime(c["end"])}\n{c["text"]}' for i,c in enumerate(cues,1)),encoding='utf-8-sig')
-    print(f'Azure 曉臻配音成功：{total:.2f} 秒、{len(cues)} 段字幕')
+    backend = '外部指令' if command else 'Azure'
+    print(f'{backend} 曉臻配音成功：{total:.2f} 秒、{len(cues)} 段字幕')
     return timing
 
 def main():

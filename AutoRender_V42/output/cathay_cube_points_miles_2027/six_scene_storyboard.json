@@ -1,0 +1,50 @@
+{
+  "version": "4.2",
+  "event_key": "card|cathay_cube|points_miles_2027",
+  "input_path": "C:\\Users\\eddie\\youtube_file\\AutoRender_V39\\approved_for_preview\\cathay_cube_points_miles_2027_REQUIRES_REVIEW.json",
+  "snapshot_sha256": "eb47c31c52310b77244d68339133bcff26fa73a3e9dd464ed6991a6e7c3739a0",
+  "generator": "MANUAL_REVIEWED_BRIDGES",
+  "model": null,
+  "publication_approved": false,
+  "requires_editorial_review": true,
+  "bridge_style_version": 2,
+  "substitutions": [],
+  "scenes": [
+    {
+      "label": "開場",
+      "heading": "台灣 CUBE 卡｜2027 年小樹點換哩縮水",
+      "detail": "國泰世華 CUBE 卡小樹點（台灣）",
+      "narration": "CUBE 小樹點換哩縮水，年底前不換就虧了哦！"
+    },
+    {
+      "label": "優惠重點",
+      "heading": "2027 年起換 1,000 哩要更多點：長榮 380、亞洲萬里通 390 點",
+      "detail": "華航 1,000 點、法航荷航 500 點；2026 年非世界卡長榮、亞萬各 360 點，華航 840 點，法航荷航 340 點。",
+      "narration": "先來看看新比例。2027 年起換 1,000 哩要更多點：長榮 380、亞洲萬里通 390 點。華航 1,000 點、法航荷航 500 點；2026 年非世界卡長榮、亞萬各 360 點，華航 840 點，法航荷航 340 點。"
+    },
+    {
+      "label": "適用資格",
+      "heading": "參加條件",
+      "detail": "這是台灣國泰世華 CUBE 卡。漲幅法航荷航 47.1% 最兇，華航 19.0%、亞洲萬里通 8.3%、長榮 5.6%。世界卡優惠取消，另有 9 個計畫停用。",
+      "narration": "漲幅也要看清楚哦。這是台灣國泰世華 CUBE 卡。漲幅法航荷航 47.1% 最兇，華航 19.0%、亞洲萬里通 8.3%、長榮 5.6%。世界卡優惠取消，另有 9 個計畫停用。"
+    },
+    {
+      "label": "活動期限",
+      "heading": "想用舊比例換，2026-12-31 前申請，官方作業至少 4 至 6 週，別拖到最後。",
+      "detail": "依活動官網條款",
+      "narration": "時間點很重要。想用舊比例換，2026-12-31 前申請，官方作業至少 4 至 6 週，別拖到最後。"
+    },
+    {
+      "label": "重要限制",
+      "heading": "注意事項",
+      "detail": "兌換只能入正卡持卡人本人的會員帳號。",
+      "narration": "另外有個重要提醒。兌換只能入正卡持卡人本人的會員帳號。"
+    },
+    {
+      "label": "結尾",
+      "heading": "查看完整官方條款",
+      "detail": "僅供內部審核",
+      "narration": "你打算換哪一家哩程？留言跟我分享！年底前先盤點，確定會用的先換，不確定的先留著。"
+    }
+  ]
+}

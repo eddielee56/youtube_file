@@ -289,10 +289,13 @@ def report(stage,**kwargs):
     return data
 
 SECRET_VARIABLES = {'azure': 'AZURE_SPEECH_KEY', 'gemini': 'GEMINI_API_KEY'}
+PROVIDER_COMMANDS = {'azure': 'AUTORENDER_TTS_CMD', 'gemini': 'AUTORENDER_GEMINI_CMD'}
 
 
 def secret(name):
     # PowerShell decrypts DPAPI under same signed-in Windows account; do not log values.
+    if os.environ.get(PROVIDER_COMMANDS[name], '').strip():
+        return None
     variable = SECRET_VARIABLES[name]
     value = os.environ.get(variable, '').strip()
     if value:
@@ -344,14 +347,21 @@ def run_weekly(dry_run=False):
                 complete(conn,key,False,type(exc).__name__)
                 return report('RENDER_FAILED',event_key=key,reason=str(exc))
             mod=load_mod(V42,'renderer_v42_weekly')
-            mod.draft(path,model=MODEL,mode='gemini',key=gem)
-            previous=os.environ.get('AZURE_SPEECH_KEY')
             try:
-                os.environ['AZURE_SPEECH_KEY']=az
-                movie=mod.render(path)
-            finally:
-                if previous is None:os.environ.pop('AZURE_SPEECH_KEY',None)
-                else:os.environ['AZURE_SPEECH_KEY']=previous
+                mod.draft(path,model=MODEL,mode='gemini',key=gem)
+                if az is None:
+                    movie=mod.render(path)
+                else:
+                    previous=os.environ.get('AZURE_SPEECH_KEY')
+                    try:
+                        os.environ['AZURE_SPEECH_KEY']=az
+                        movie=mod.render(path)
+                    finally:
+                        if previous is None:os.environ.pop('AZURE_SPEECH_KEY',None)
+                        else:os.environ['AZURE_SPEECH_KEY']=previous
+            except getattr(mod, 'ProviderCommandError', ()) as exc:
+                complete(conn,key,False,type(exc).__name__)
+                return report('RENDER_FAILED',event_key=key,reason=str(exc))
             movie,digest=validate_movie(movie)
             receipt=mod.OUTPUT/read(path)['slug']/'render_receipt.json'
             conn.execute('BEGIN IMMEDIATE')
@@ -379,8 +389,11 @@ def reset(key):
 def status():
     print('V4.3 companion scheduler (separate from existing V3.8 tasks)')
     for name,p in [('V3.8 weekly',WEEKLY),('V3.9 validation',V39),('V4.2 renderer',V42)]:print(name,'OK' if p.is_file() else 'MISSING')
-    for variable in SECRET_VARIABLES.values():
-        if os.environ.get(variable, '').strip():
+    for provider, variable in SECRET_VARIABLES.items():
+        command = PROVIDER_COMMANDS[provider]
+        if os.environ.get(command, '').strip():
+            print(command, 'SET')
+        elif os.environ.get(variable, '').strip():
             print(variable, 'SET')
         elif os.name == 'nt' and SECRET_SCRIPT.is_file():
             print(variable, 'DPAPI fallback available')

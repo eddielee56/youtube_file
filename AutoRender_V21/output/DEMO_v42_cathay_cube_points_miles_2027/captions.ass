@@ -1,0 +1,46 @@
+﻿[Script Info]
+ScriptType: v4.00+
+PlayResX: 540
+PlayResY: 960
+WrapStyle: 2
+ScaledBorderAndShadow: yes
+[V4+ Styles]
+Format: Name,Fontname,Fontsize,PrimaryColour,SecondaryColour,OutlineColour,BackColour,Bold,Italic,Underline,StrikeOut,ScaleX,ScaleY,Spacing,Angle,BorderStyle,Outline,Shadow,Alignment,MarginL,MarginR,MarginV,Encoding
+Style: Main,Microsoft JhengHei,26,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,1,0,0,0,100,100,0,0,1,3,0,2,38,38,218,1
+[Events]
+Format: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text
+Dialogue: 0,0:00:00.05,0:00:04.24,Main,,0,0,0,,{\alpha&H00&\1a&H00&\2a&H00&\3a&H00&\4a&H00&}最近皮夾裡那張卡片是不是該換一下了\N啊？
+Dialogue: 0,0:00:04.29,0:00:08.69,Main,,0,0,0,,{\alpha&H00&\1a&H00&\2a&H00&\3a&H00&\4a&H00&}刷卡的時候其實有很多特別的處理方式\N喔。
+Dialogue: 0,0:00:08.74,0:00:10.81,Main,,0,0,0,,{\alpha&H00&\1a&H00&\2a&H00&\3a&H00&\4a&H00&}2027-01-01 起，
+Dialogue: 0,0:00:10.86,0:00:14.34,Main,,0,0,0,,{\alpha&H00&\1a&H00&\2a&H00&\3a&H00&\4a&H00&}換 1,000 哩要更多點：長榮 380 點、
+Dialogue: 0,0:00:14.39,0:00:17.18,Main,,0,0,0,,{\alpha&H00&\1a&H00&\2a&H00&\3a&H00&\4a&H00&}亞洲萬里通 390 點。
+Dialogue: 0,0:00:17.23,0:00:20.51,Main,,0,0,0,,{\alpha&H00&\1a&H00&\2a&H00&\3a&H00&\4a&H00&}華航華夏哩程改成 1,000 點換 1,000 \N哩，
+Dialogue: 0,0:00:20.56,0:00:23.91,Main,,0,0,0,,{\alpha&H00&\1a&H00&\2a&H00&\3a&H00&\4a&H00&}法航荷航改成 500 點換 1,000 哩。
+Dialogue: 0,0:00:23.96,0:00:28.72,Main,,0,0,0,,{\alpha&H00&\1a&H00&\2a&H00&\3a&H00&\4a&H00&}2026 年非世界卡是長榮與亞洲萬里通\N各 360
+Dialogue: 0,0:00:28.78,0:00:28.92,Main,,0,0,0,,{\alpha&H00&\1a&H00&\2a&H00&\3a&H00&\4a&H00&}點、
+Dialogue: 0,0:00:28.98,0:00:30.56,Main,,0,0,0,,{\alpha&H00&\1a&H00&\2a&H00&\3a&H00&\4a&H00&}華航 840 點，
+Dialogue: 0,0:00:30.61,0:00:33.62,Main,,0,0,0,,{\alpha&H00&\1a&H00&\2a&H00&\3a&H00&\4a&H00&}法航荷航是 340 點。
+Dialogue: 0,0:00:33.67,0:00:37.81,Main,,0,0,0,,{\alpha&H00&\1a&H00&\2a&H00&\3a&H00&\4a&H00&}申請之前記得先看看自己符不符合規\N定。
+Dialogue: 0,0:00:37.86,0:00:41.65,Main,,0,0,0,,{\alpha&H00&\1a&H00&\2a&H00&\3a&H00&\4a&H00&}這是台灣國泰世華 CUBE 卡的小樹點。
+Dialogue: 0,0:00:41.70,0:00:44.08,Main,,0,0,0,,{\alpha&H00&\1a&H00&\2a&H00&\3a&H00&\4a&H00&}漲幅是長榮 5.6%、
+Dialogue: 0,0:00:44.12,0:00:46.51,Main,,0,0,0,,{\alpha&H00&\1a&H00&\2a&H00&\3a&H00&\4a&H00&}亞洲萬里通 8.3%、
+Dialogue: 0,0:00:46.56,0:00:48.54,Main,,0,0,0,,{\alpha&H00&\1a&H00&\2a&H00&\3a&H00&\4a&H00&}華航 19.0%、
+Dialogue: 0,0:00:48.59,0:00:51.85,Main,,0,0,0,,{\alpha&H00&\1a&H00&\2a&H00&\3a&H00&\4a&H00&}法航荷航 47.1%。
+Dialogue: 0,0:00:51.90,0:00:54.04,Main,,0,0,0,,{\alpha&H00&\1a&H00&\2a&H00&\3a&H00&\4a&H00&}世界卡優惠比例取消，
+Dialogue: 0,0:00:54.09,0:00:57.45,Main,,0,0,0,,{\alpha&H00&\1a&H00&\2a&H00&\3a&H00&\4a&H00&}2027 年不再分世界卡與非世界卡，
+Dialogue: 0,0:00:57.50,0:01:00.29,Main,,0,0,0,,{\alpha&H00&\1a&H00&\2a&H00&\3a&H00&\4a&H00&}另有 9 個兌換計畫停用。
+Dialogue: 0,0:01:00.34,0:01:04.50,Main,,0,0,0,,{\alpha&H00&\1a&H00&\2a&H00&\3a&H00&\4a&H00&}這個時間限制大家要特別注意才不會錯\N失。
+Dialogue: 0,0:01:04.55,0:01:06.30,Main,,0,0,0,,{\alpha&H00&\1a&H00&\2a&H00&\3a&H00&\4a&H00&}想用舊比例換哩，
+Dialogue: 0,0:01:06.35,0:01:11.08,Main,,0,0,0,,{\alpha&H00&\1a&H00&\2a&H00&\3a&H00&\4a&H00&}請在 2026-12-31 前提出申請。
+Dialogue: 0,0:01:11.12,0:01:13.81,Main,,0,0,0,,{\alpha&H00&\1a&H00&\2a&H00&\3a&H00&\4a&H00&}官方作業時間至少 4 至 6 週，
+Dialogue: 0,0:01:13.86,0:01:16.01,Main,,0,0,0,,{\alpha&H00&\1a&H00&\2a&H00&\3a&H00&\4a&H00&}別拖到最後 1 週。
+Dialogue: 0,0:01:16.06,0:01:20.80,Main,,0,0,0,,{\alpha&H00&\1a&H00&\2a&H00&\3a&H00&\4a&H00&}小字裡面的注意事項也要稍微看一下比\N較保險。
+Dialogue: 0,0:01:20.85,0:01:26.16,Main,,0,0,0,,{\alpha&H00&\1a&H00&\2a&H00&\3a&H00&\4a&H00&}兌換只能入正卡持卡人本人的航空或飯\N店會員帳號。
+Dialogue: 0,0:01:26.21,0:01:27.92,Main,,0,0,0,,{\alpha&H00&\1a&H00&\2a&H00&\3a&H00&\4a&H00&}點數換成哩程後，
+Dialogue: 0,0:01:27.98,0:01:31.35,Main,,0,0,0,,{\alpha&H00&\1a&H00&\2a&H00&\3a&H00&\4a&H00&}效期與使用規則看各計畫公告。
+Dialogue: 0,0:01:31.40,0:01:34.35,Main,,0,0,0,,{\alpha&H00&\1a&H00&\2a&H00&\3a&H00&\4a&H00&}你平常最常用哪張卡呢？
+Dialogue: 0,0:01:34.40,0:01:37.44,Main,,0,0,0,,{\alpha&H00&\1a&H00&\2a&H00&\3a&H00&\4a&H00&}歡迎在底下留言跟我分享。
+Dialogue: 0,0:01:37.49,0:01:40.19,Main,,0,0,0,,{\alpha&H00&\1a&H00&\2a&H00&\3a&H00&\4a&H00&}年底前先盤點小樹點。
+Dialogue: 0,0:01:40.24,0:01:42.21,Main,,0,0,0,,{\alpha&H00&\1a&H00&\2a&H00&\3a&H00&\4a&H00&}確定會用的哩程先換，
+Dialogue: 0,0:01:42.26,0:01:44.14,Main,,0,0,0,,{\alpha&H00&\1a&H00&\2a&H00&\3a&H00&\4a&H00&}不確定的點數先留著，
+Dialogue: 0,0:01:44.19,0:01:46.04,Main,,0,0,0,,{\alpha&H00&\1a&H00&\2a&H00&\3a&H00&\4a&H00&}別急著全換。
