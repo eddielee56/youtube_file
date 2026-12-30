@@ -28,6 +28,7 @@ FALLBACK={
  'outro':'你會考慮參加嗎？留言跟我分享！',
 }
 FALLBACK_HOOKS={
+    'loyalty_program':'想了解航空會籍嗎？一起看看申請前要留意的地方哦！',
     'hotel_to_airline':'有住宿計畫的朋友，這項活動值得先看清楚哦！',
     'transfer_bonus':'正在規劃用哩程換機票嗎？先來看看這次的轉點活動哦！',
     'points_transfer':'正在規劃用哩程換機票嗎？先來看看這次的轉點活動哦！',
@@ -60,7 +61,7 @@ def canonical_sha(data):
 
 def approved(path):
     rev=module('v39_review_validator',REVIEW_MOD)
-    try:return rev.validate(read(path))
+    try:return rev.validate_path(path)
     except Exception as e:raise StopV42('V3.9 approval or evidence gate failed: '+str(e)) from None
 
 def validate_bridge(key, value, *, legacy=False):
@@ -436,6 +437,7 @@ def selftest():
         try:validate_bridges(bad)
         except StopV42:pass
         else:raise AssertionError('Unsafe bridge accepted: '+k)
+    assert fallback_bridges({'type': 'loyalty_program'})['hook'] == FALLBACK_HOOKS['loyalty_program']
     b2=dict(FALLBACK);b2['hook']='一起來了解哦！';validate_bridges(b2)
     assert all(x['publication_approved'] is False for x in [{'publication_approved':False}])
     # Renderer must be present but no network, Azure, video, or email execution here.

@@ -5,15 +5,16 @@ Does NOT verify live terms, fetch websites, send email or upload videos.
 from __future__ import annotations
 import argparse, datetime as dt, hashlib, json, os, pathlib, re, subprocess, sys
 from tempfile import NamedTemporaryFile
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 ROOT = pathlib.Path(__file__).resolve().parent
 PARENT = ROOT.parent
 LIBRARY = ROOT / 'approved_for_preview'
+RECORDS = PARENT / 'approvals'
 OUT = ROOT / 'output'
 RENDERER = PARENT / 'AutoRender_V21' / 'autorender_v21_preview.py'
 V38_WEEKLY = PARENT / 'AutoRender_V38' / 'output' / 'weekly_topic_review.json'
-SUPPORTED = {'credit_card', 'transfer_bonus', 'award_flight', 'hotel_to_airline'}
+SUPPORTED = {'credit_card', 'transfer_bonus', 'award_flight', 'hotel_to_airline', 'loyalty_program'}
 FIELD_TEXT = ('title','hook','program','headline','benefit','eligibility','deadline','caveat','conclusion')
 TODAY = lambda: dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).date()
 
@@ -35,7 +36,64 @@ def check_url(url):
     except ValueError:
         return False
 
-def validate(item):
+def draft_sha256(item):
+    # Parse UTF-8 JSON (optional BOM), then serialize the entire object as UTF-8
+    # with sorted keys, no insignificant whitespace, and unescaped Unicode.
+    payload = json.dumps(item, ensure_ascii=False, sort_keys=True, separators=(',', ':'), allow_nan=False)
+    return hashlib.sha256(payload.encode('utf-8')).hexdigest()
+
+
+def approval_path(key):
+    return RECORDS / (quote(key, safe='') + '.approval.json')
+
+
+def approval_time(record):
+    if not isinstance(record, dict):
+        raise Invalid('INVALID_APPROVAL_RECORD')
+    key = record.get('event_key')
+    if (not isinstance(key, str) or not key.strip()
+            or record.get('approved_by') != 'LEE'
+            or record.get('decision') not in ('approved', 'rejected')
+            or not isinstance(record.get('note'), str)
+            or not re.fullmatch(r'[0-9a-f]{64}', str(record.get('draft_sha256', '')))):
+        raise Invalid('INVALID_APPROVAL_RECORD')
+    try:
+        stamp = dt.datetime.fromisoformat(record['approved_at'])
+        if stamp.tzinfo is None or stamp > dt.datetime.now(dt.timezone.utc):
+            raise ValueError('invalid time')
+    except (KeyError, ValueError, TypeError) as exc:
+        raise Invalid('INVALID_APPROVAL_TIMESTAMP') from exc
+    return stamp
+
+
+def validate_path(path):
+    item = read(pathlib.Path(path))
+    key = item.get('event_key')
+    if isinstance(key, str) and key.strip():
+        record_path = approval_path(key)
+        if record_path.exists():
+            return validate(item, approval=read(record_path))
+    return validate(item)
+
+
+def validate(item, *, approval=None):
+    if approval is not None:
+        stamp = approval_time(approval)
+        if approval['event_key'] != item.get('event_key'):
+            raise Invalid('APPROVAL_EVENT_MISMATCH')
+        if approval['decision'] != 'approved':
+            raise Invalid('APPROVAL_REJECTED')
+        if approval['draft_sha256'] != draft_sha256(item):
+            raise Invalid('APPROVAL_HASH_MISMATCH')
+        if 'checked_at' in item:
+            original_date = dt.date.fromisoformat(item['checked_at'])
+            checked = stamp.astimezone(dt.timezone(dt.timedelta(hours=8))).date()
+            if original_date > checked:
+                raise Invalid('APPROVAL_PREDATES_DRAFT')
+            # Bind to the date LEE confirmed the draft. Re-running weekly cannot
+            # extend freshness or change the hashed draft on disk.
+            item = dict(item, checked_at=checked.isoformat())
+
     required = ('event_key','type','slug','source_url','checked_at','valid_until','source_verified',
                 'approved_for_preview','publication_approved','reviewer_confirmation','evidence','title',
                 'hook','program','headline','benefit','eligibility','deadline','caveat','conclusion')
@@ -54,10 +112,10 @@ def validate(item):
     now=TODAY()
     if end<now: raise Invalid('Offer expired')
     if chk>now or (now-chk).days>2:raise Invalid('Official evidence review older than 2 days')
-    if item['source_verified'] is not True or item['approved_for_preview'] is not True:
+    if item['source_verified'] is not True or (approval is None and item['approved_for_preview'] is not True):
         raise Invalid('Requires explicit human review for preview: source_verified and approved_for_preview = true')
     if item['publication_approved'] is not False:raise Invalid('V3.9 accepts preview-only records; publication_approved must be false')
-    if item['reviewer_confirmation'] != CONFIRMATION:raise Invalid('Missing human confirmation token')
+    if approval is None and item['reviewer_confirmation'] != CONFIRMATION:raise Invalid('Missing human confirmation token')
     e=item['evidence']
     if not isinstance(e,list) or len(e)<3: raise Invalid('At least three manually checked source excerpts required')
     expected={'bonus_or_value','dates','eligibility'}
@@ -74,6 +132,9 @@ def recheck(path, confirmation):
     if confirmation != CONFIRMATION:
         raise Invalid('Re-read the official terms and explicitly confirm they are unchanged before rechecking')
     item = read(path)
+    key = item.get('event_key')
+    if isinstance(key, str) and key.strip() and approval_path(key).exists():
+        raise Invalid('Draft has a digital approval; obtain a new approval of the updated draft')
     today = TODAY()
     if dt.date.fromisoformat(item['checked_at']) > today:
         raise Invalid('Original checked_at is in the future; correct the approval manually')
@@ -110,7 +171,7 @@ def latest_weekly():
     return {'event_key':x.get('selected_event_key'),'headline':x.get('headline'),'status':x.get('status')}
 
 def prepare(path, weekly_match=False):
-    item=validate(read(path))
+    item=validate_path(path)
     weekly=latest_weekly()
     if weekly_match and (not weekly or weekly.get('event_key')!=item['event_key']):
         raise Invalid('Approved event does not match V3.8 weekly selection')
@@ -152,7 +213,7 @@ def candidate_status():
     items=[]
     for file in sorted(LIBRARY.glob('*.json')):
         try:
-            data=validate(read(file));state='ELIGIBLE_FOR_INTERNAL_PREVIEW'
+            data=validate_path(file);state='ELIGIBLE_FOR_INTERNAL_PREVIEW'
         except (Invalid,ValueError,KeyError) as exc:
             data=read(file);state='BLOCKED: '+str(exc)
         items.append({'filename':file.name,'event_key':data.get('event_key'), 'status':state})
@@ -170,6 +231,7 @@ def selftest():
           'evidence':[{'field':k,'official_url':'https://example.com/terms','excerpt':'SAMPLE ONLY'} for k in ('bonus_or_value','dates','eligibility')]}
     base.update({k:'示範文字' for k in FIELD_TEXT})
     validate(base)
+    assert validate(dict(base, type="loyalty_program"))["type"] == "loyalty_program"
     for field, bad in [('source_verified',False),('approved_for_preview',False),('publication_approved',True),
                        ('valid_until',(today-dt.timedelta(days=1)).isoformat()),('source_url','http://example.com')]:
         tmp=dict(base);tmp[field]=bad
@@ -177,7 +239,7 @@ def selftest():
         except Invalid:pass
         else:raise AssertionError('Safety gate failed: '+field)
     assert make_draft(base)['approved_for_publication'] is False
-    print('SELFTEST PASS: 6 checks; no Azure, network, email, or upload')
+    print('SELFTEST PASS: 7 checks; no Azure, network, email, or upload')
 
 def main():
     ap=argparse.ArgumentParser(description='V3.9 reviewed offers to internal Shorts preview')

@@ -301,6 +301,74 @@ class ApprovalRecheck(unittest.TestCase):
                 self.assertEqual(self.path.read_bytes(), before)
 
 
+class DigitalApproval(unittest.TestCase):
+    def setUp(self):
+        ApprovalRecheck.setUp(self)
+        self.drafts = self.directory / 'drafts'
+        self.drafts.mkdir()
+        self.path = self.drafts / 'approved.json'
+        self.item.update(type='loyalty_program', approved_for_preview=False, reviewer_confirmation=None,
+                         checked_at='2026-11-29', valid_until='2099-01-01')
+        self.validator.write(self.path, self.item)
+        self.weekly = self.directory / 'weekly.json'
+        self.previous = dict(status='EDITORIAL_REVIEW_ONLY', selected_event_key='previous',
+                             generated_at='2026-11-20T00:00:00+08:00')
+        scheduler.write_json(self.weekly, self.previous)
+        self.stack = contextlib.ExitStack()
+        self.addCleanup(self.stack.close)
+        real_loader = scheduler.load_mod
+        self.stack.enter_context(patch.object(
+            scheduler, 'load_mod', side_effect=lambda path, name:
+            self.validator if path == scheduler.V39 else real_loader(path, name)))
+        self.stack.enter_context(patch.object(self.validator, 'RECORDS', self.directory / 'approvals'))
+        self.stack.enter_context(patch.object(scheduler, 'APPROVALS', self.drafts))
+        self.stack.enter_context(patch.object(scheduler, 'WEEKLY', self.weekly))
+        self.stack.enter_context(patch.object(scheduler, 'STATE', self.directory / 'state.sqlite3'))
+        self.stack.enter_context(patch.object(scheduler, 'OUTPUT', self.directory / 'out'))
+        self.stack.enter_context(patch.object(scheduler, 'utcnow',
+            return_value=dt.datetime(2026, 12, 4, 10, tzinfo=dt.timezone.utc)))
+        # Timestamp assertions are pinned to the simulated weekly run.
+        self.stack.enter_context(patch.object(self.validator.dt, 'datetime', wraps=dt.datetime))
+        self.validator.dt.datetime.now.return_value = scheduler.utcnow()
+
+    def install_record(self):
+        path = self.validator.approval_path(self.item['event_key'])
+        scheduler.write_json(path, dict(event_key=self.item['event_key'],
+            draft_sha256=self.validator.draft_sha256(self.item), approved_by='LEE',
+            approved_at='2026-12-04T09:00:00+00:00', decision='approved', note='fixture'))
+
+    def test_digital_approval_rechecks_and_switches_weekly(self):
+        self.install_record()
+        before = self.path.read_bytes()
+        self.assertEqual(self.validator.validate_path(self.path)['checked_at'], '2026-12-04')
+        self.assertEqual(scheduler.run_weekly(True)['stage'], 'READY_TO_RENDER')
+        self.assertEqual(scheduler.read(self.weekly), self.previous)
+        movie = self.directory / 'fixture.mp4'
+        movie.write_bytes(b'preview fixture')
+        mock_renderer = Mock(OUTPUT=self.directory, render=Mock(return_value=movie))
+        loader = scheduler.load_mod.side_effect
+        with patch.object(scheduler, 'load_mod', side_effect=lambda path, name:
+                          mock_renderer if path == scheduler.V42 else loader(path, name)), patch.object(
+                scheduler, 'secret', return_value='fixture'), patch.object(
+                scheduler, 'validate_movie', return_value=(movie, scheduler.file_sha(movie))), patch.object(
+                scheduler, 'preview_fields', return_value={}):
+            self.assertEqual(scheduler.run_weekly()['stage'], 'PREVIEW_READY')
+        mock_renderer.render.assert_called_once_with(self.path)
+        self.assertEqual(scheduler.selected_event(), (self.item['event_key'], None))
+        self.assertEqual(scheduler.read(self.weekly.with_name('weekly.json.bak')), self.previous)
+        self.assertEqual(self.path.read_bytes(), before)
+
+    def test_missing_or_changed_draft_approval_waits(self):
+        scheduler.write_json(self.weekly, dict(self.previous, selected_event_key=self.item['event_key'],
+                                                generated_at=scheduler.iso_now()))
+        with patch.object(scheduler, 'secret') as secret:
+            self.assertEqual(scheduler.run_weekly()['reason'], 'NO_CURRENT_HUMAN_APPROVAL')
+            self.install_record()
+            self.validator.write(self.path, dict(self.item, headline='改一字'))
+            self.assertEqual(scheduler.run_weekly()['reason'], 'APPROVAL_HASH_MISMATCH')
+            secret.assert_not_called()
+
+
 class PreviewRegistration(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
@@ -334,6 +402,7 @@ class PreviewRegistration(unittest.TestCase):
         self.stack.enter_context(patch.object(scheduler, 'approved_for_key',
             return_value=(self.approval, None)))
         self.stack.enter_context(patch.object(scheduler, 'selected_event', return_value=(self.key, None)))
+        self.stack.enter_context(patch.object(scheduler, 'latest_digital_event', return_value=(None, None)))
         self.stack.enter_context(patch.object(scheduler, 'validate_movie',
             side_effect=lambda movie: (Path(movie), scheduler.file_sha(movie))))
         self.secret = self.stack.enter_context(patch.object(scheduler, 'secret',

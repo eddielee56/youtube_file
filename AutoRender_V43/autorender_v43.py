@@ -151,9 +151,9 @@ def adopt_preview(receipt_path,reviewed=False,replace=False):
         raise V43Error('Receipt fact snapshot mismatch')
     approval,reason=approved_for_key(key)
     if reason:raise V43Error(reason)
-    if mod.canonical_sha(read(approval))!=receipt['snapshot_sha256']:
-        raise V43Error('Current approval differs from rendered facts')
     facts,scenes,folder=mod.load_checked_draft(approval)
+    if mod.canonical_sha(facts)!=receipt['snapshot_sha256']:
+        raise V43Error('Current approval differs from rendered facts')
     script='\n'.join(scene['narration'] for scene in scenes)
     if folder.resolve()!=receipt_path.parent or hashlib.sha256(script.encode('utf-8')).hexdigest()!=receipt.get('narration_sha256'):
         raise V43Error('Receipt narration mismatch')
@@ -199,17 +199,82 @@ def approved_for_key(key):
     if not APPROVALS.is_dir():return None,'APPROVAL_FOLDER_MISSING'
     matches=[]
     validator=load_mod(V39,'reviewer_v43')
+    record_path = validator.approval_path(key)
+    record = None
+    failure = 'NO_CURRENT_HUMAN_APPROVAL'
+    if record_path.exists():
+        try:
+            record = read(record_path)
+            validator.approval_time(record)
+        except (ValueError, OSError, validator.Invalid) as exc:
+            return None, str(exc) if isinstance(exc, validator.Invalid) else 'INVALID_APPROVAL_RECORD'
+        failure = 'APPROVED_DRAFT_MISSING'
     for p in sorted(APPROVALS.glob('*.json')):
         try:
             obj=read(p)
-        except (ValueError,OSError):continue
-        if obj.get('event_key')!=key:continue
-        try:validator.validate(obj)
-        except Exception:continue
+        except (ValueError,OSError):
+            continue
+        if not isinstance(obj, dict) or obj.get('event_key')!=key:
+            continue
+        try:
+            if record is None:
+                validator.validate(obj)
+            else:
+                validator.validate(obj, approval=record)
+        except (ValueError, TypeError, validator.Invalid) as exc:
+            if record is not None:
+                failure = str(exc)
+            continue
         matches.append(p)
-    if not matches:return None,'NO_CURRENT_HUMAN_APPROVAL'
+    if not matches:return None,failure
     if len(matches)>1:return None,'AMBIGUOUS_APPROVALS'
     return matches[0],None
+
+
+def latest_digital_event():
+    validator = load_mod(V39, 'reviewer_v43')
+    latest = None
+    try:
+        for path in sorted(validator.RECORDS.glob('*.approval.json')):
+            record = read(path)
+            stamp = validator.approval_time(record)
+            key = record['event_key']
+            if validator.approval_path(key) != path:
+                return None, 'APPROVAL_FILENAME_MISMATCH'
+            if latest and stamp == latest[0]:
+                return None, 'AMBIGUOUS_DIGITAL_APPROVALS'
+            if latest is None or stamp > latest[0]:
+                latest = (stamp, key)
+    except validator.Invalid as exc:
+        return None, str(exc)
+    except (ValueError, OSError):
+        return None, 'INVALID_APPROVAL_RECORD'
+    if latest and WEEKLY.is_file():
+        try:
+            weekly = read(WEEKLY)
+            generated = dt.datetime.fromisoformat(weekly['generated_at'])
+            if (weekly.get('selected_event_key') != latest[1]
+                    and weekly.get('status') == 'EDITORIAL_REVIEW_ONLY'
+                    and generated.tzinfo is not None and generated > latest[0]):
+                return None, None
+        except (KeyError, TypeError, ValueError, OSError):
+            pass
+    return (latest[1], None) if latest else (None, None)
+
+
+def switch_weekly_topic(key, offer):
+    # A V38 report's news sources and score belong to its original event.
+    old = read(WEEKLY) if WEEKLY.is_file() else None
+    if old is not None:
+        if old.get('selected_event_key') == key and selected_event() == (key, None):
+            return
+        write_json(WEEKLY.with_name(WEEKLY.name + '.bak'), old)
+    write_json(WEEKLY, {
+        'selected_event_key': key, 'generated_at': iso_now(), 'status': 'EDITORIAL_REVIEW_ONLY',
+        'headline': offer['headline'], 'category': offer['type'], 'score': None, 'source_articles': [],
+        'official_verified': False, 'publication_approved': False, 'rendered': False,
+        'reason': 'Selected from the latest LEE digital approval.',
+    })
 
 def report(stage,**kwargs):
     data={'checked_at':iso_now(),'stage':stage,'publication_approved':False,'youtube_upload':False,**kwargs}
@@ -229,8 +294,13 @@ def secret(name):
     return value
 
 def run_weekly(dry_run=False):
-    key,reason=selected_event()
+    digital_key, reason = latest_digital_event()
     if reason:return report('WAITING_REVIEW',reason=reason)
+    key, reason = (digital_key, None) if digital_key else selected_event()
+    if reason:return report('WAITING_REVIEW',reason=reason)
+    if digital_key:
+        path, reason = approved_for_key(key)
+        if reason:return report('WAITING_REVIEW',event_key=key,reason=reason)
     conn=db_open()
     try:
         existing=status_for(conn,key)
@@ -243,14 +313,17 @@ def run_weekly(dry_run=False):
                 except (V43Error,OSError,ValueError,subprocess.SubprocessError):
                     return report('OUTPUT_INVALID',event_key=key,reason='Registered MP4 missing, changed or unreadable')
             return report('ALREADY_RENDERED',event_key=key,**fields)
-        path,reason=approved_for_key(key)
-        if reason:return report('WAITING_REVIEW',event_key=key,reason=reason)
+        if not digital_key:
+            path,reason=approved_for_key(key)
+            if reason:return report('WAITING_REVIEW',event_key=key,reason=reason)
         if existing and existing[0]=='RUNNING':return report('SKIPPED',event_key=key,reason='RUNNING')
         if existing and existing[1]>=3:return report('SKIPPED',event_key=key,reason='RETRIES_EXHAUSTED')
         if dry_run:return report('READY_TO_RENDER',event_key=key,reviewed_filename=path.name)
         claimed,why=claim(conn,key)
         if not claimed:return report('SKIPPED',event_key=key,reason=why)
         try:
+            if digital_key:
+                switch_weekly_topic(key, read(path))
             # Keep all real API keys in process memory only; never write credentials to artifacts.
             gem=secret('gemini')
             az=secret('azure')

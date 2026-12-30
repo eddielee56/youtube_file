@@ -141,6 +141,15 @@ class SceneMotion(unittest.TestCase):
                  benefit='Details', eligibility='Eligibility', deadline='Deadline',
                  caveat='Conditions', conclusion='Conclusion')
 
+    def test_loyalty_program_card_renders_with_airline_status_label(self):
+        self.assertEqual(renderer.VALID_TYPES['loyalty_program'], '航空會籍')
+        offer = dict(self.offer, type='loyalty_program')
+        scene = renderer.scenes(offer)[0]
+        with tempfile.TemporaryDirectory() as directory:
+            path = renderer.card(offer, scene, 0, Path(directory), demo=True)
+            with Image.open(path) as card:
+                self.assertEqual(card.size, (renderer.W, renderer.H))
+
     def test_bold_palette_and_white_detail_are_deterministic(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

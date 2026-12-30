@@ -25,7 +25,7 @@ SCENE_PALETTES = (
     ((20, 160, 90), (218, 255, 112)),
     ((240, 150, 30), (255, 241, 174)),
 )
-VALID_TYPES={'credit_card':'信用卡優惠','transfer_bonus':'點數轉點加成','award_flight':'機票哩程兌換','hotel_to_airline':'飯店點數與航空哩程'}
+VALID_TYPES={'credit_card':'信用卡優惠','transfer_bonus':'點數轉點加成','award_flight':'機票哩程兌換','hotel_to_airline':'飯店點數與航空哩程','loyalty_program':'航空會籍'}
 CAPTION_TOP,CAPTION_BOTTOM,CAPTION_MARGIN_V=658,752,218
 CAPTION_STYLE=f'Style: Main,Microsoft JhengHei,26,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,1,0,0,0,100,100,0,0,1,3,0,2,38,38,{CAPTION_MARGIN_V},1'
 CAPTION_OVERRIDE=r'{\alpha&H00&\1a&H00&\2a&H00&\3a&H00&\4a&H00&}'
@@ -75,7 +75,7 @@ def load_input(p:Path):
     required=['type','title','hook','program','headline','benefit','eligibility','deadline','caveat','conclusion','source_url','checked_at','valid_until','source_verified','approved_for_publication']
     miss=[k for k in required if k not in x]
     if miss: raise ValueError('JSON 缺少欄位：'+', '.join(miss))
-    if x['type'] not in VALID_TYPES: raise ValueError('type 僅能使用 credit_card / transfer_bonus / award_flight / hotel_to_airline')
+    if x['type'] not in VALID_TYPES: raise ValueError('type 僅能使用 ' + ' / '.join(VALID_TYPES))
     for k in required:
         if isinstance(x[k],str) and not x[k].strip(): raise ValueError('欄位不得空白：'+k)
     return x
