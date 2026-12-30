@@ -148,6 +148,7 @@ def record_matches_movie(record, digest):
 
 def build_record(offer, movie, repo_path, commit_sha):
     movie, digest = scheduler.validate_movie(movie)
+    scheduler.require_movie_qa(movie, digest)
     content = subprocess.check_output(['git', '-C', str(repository()), 'show', commit_sha + ':' + repo_path],
                                      stderr=subprocess.DEVNULL)
     if hashlib.sha256(content).hexdigest() != digest:

@@ -50,3 +50,22 @@ quoting and executed directly. Quote executable or argument paths that contain
 spaces. On Windows, use forward slashes or single-quote paths with backslashes.
 Keep helper status messages off stdout for Gemini. Failures are reported without
 copying helper stderr or command arguments into logs.
+
+## Preview and clean QA
+
+V42 renders both review variants at 1080×1920 and writes `qa_report.json`
+beside the intended MP4. Use a separate clean revision if you need both QA
+reports. Keep the report beside the local MP4 for `adopt-preview` and
+`prepare-review`. The report records the exact MP4 digest. A QA failure keeps
+the new render out of the final MP4 path, records `QA_FAILED` in the V43
+weekly report, and skips the Muse handoff.
+
+The gate accepts 60–90 seconds with a warning above 80. It measures the mixed
+track with FFmpeg loudnorm (−26 to −12 LUFS and −18 to below 0 dBTP), allows up
+to 250 ms between the WAV and MP4 audio, and allows at most 35% narration
+silence (runs of at least 0.5 seconds at −45 dB or lower). ASS and SRT are
+checked independently with a 26-character limit. Numbers in subtitles and
+card headings/details must appear in the approved factual text. Scene labels
+and the separately rendered verification-date footer are template metadata.
+The six-card ink check remains enabled, and black/white frames are sampled
+twice per second.

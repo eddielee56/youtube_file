@@ -372,7 +372,7 @@ def read_frame(args):
     ).stdout
 
 
-def verify_rendered_cards(movie, images, frame_counts):
+def verify_rendered_cards(movie, images, frame_counts, *, scaled=False):
     # Compare both light and dark strokes against the camera-aligned reference.
     # The caption band is separate because FFmpeg overlays timed captions there.
     frame_start = 0
@@ -380,7 +380,10 @@ def verify_rendered_cards(movie, images, frame_counts):
         middle = frames // 2
         timestamp = (frame_start + middle) / FPS
         frame_start += frames
-        decoded = read_frame(['-ss', f'{timestamp:.6f}', '-i', str(movie), '-map', '0:v:0'])
+        args = ['-ss', f'{timestamp:.6f}', '-i', str(movie), '-map', '0:v:0']
+        if scaled:
+            args += ['-vf', f'scale={W}:{H}:flags=area']
+        decoded = read_frame(args)
         reference = read_frame(['-i', str(path), '-vf', camera_filter(index, frames, middle)])
         if len(decoded) != W * H or len(reference) != W * H:
             raise ValueError(f'場景 {index+1:02} 無法抽取完整影片畫格')
@@ -394,7 +397,7 @@ def verify_rendered_cards(movie, images, frame_counts):
                 raise ValueError(f'場景 {index+1:02} {label}在影片畫格中缺字或遭裁切')
 
 
-def make_video(x,d,scene_timing,demo, demo_voice=False):
+def make_video(x,d,scene_timing,demo, demo_voice=False, *, quality_check=None):
     if not shutil.which('ffmpeg') or not shutil.which('ffprobe'):raise RuntimeError('請先安裝 FFmpeg，並加入 PATH。')
     imgs=[]
     for i,s in enumerate(scenes(x)):imgs.append(card(x,s,i,d,demo))
@@ -427,7 +430,8 @@ def make_video(x,d,scene_timing,demo, demo_voice=False):
         if 'background_music' in x and not music.is_file():
             raise ValueError('指定的背景音樂檔案不存在：' + str(music))
         if music.is_file():args += ['-stream_loop','-1','-i',str(music)]
-        filters=['[0:v]ass=captions.ass,format=yuv420p[v]']
+        upscale = ',scale=1080:1920:flags=lanczos' if quality_check else ''
+        filters=[f'[0:v]ass=captions.ass{upscale},format=yuv420p[v]']
         if music.exists() and x.get('music_mix'):
             filters+=music_mix_filters(vd,x['music_mix'])
         else:
@@ -437,9 +441,16 @@ def make_video(x,d,scene_timing,demo, demo_voice=False):
         args += ['-filter_complex',';'.join(filters),'-map','[v]','-map','[a]','-t',f'{vd:.3f}','-c:v','libx264','-preset','veryfast','-crf','23','-r',str(FPS),'-pix_fmt','yuv420p','-c:a','aac','-b:a','128k','-movflags','+faststart',str(pending)]
         cmd(args,cwd=d)
     try:
-        if not pending.is_file() or duration(pending) < 3:
+        if not pending.is_file() or (quality_check is None and duration(pending) < 3):
             raise RuntimeError('MP4 輸出驗證失敗')
-        verify_rendered_cards(pending, imgs, frame_counts)
+        try:
+            verify_rendered_cards(pending, imgs, frame_counts, scaled=quality_check is not None)
+        except (ValueError, subprocess.CalledProcessError) as exc:
+            if quality_check:
+                quality_check(pending, exc)
+            raise
+        if quality_check:
+            quality_check(pending, None)
         pending.replace(output)
     finally:
         pending.unlink(missing_ok=True)

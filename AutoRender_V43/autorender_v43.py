@@ -141,6 +141,21 @@ def preview_fields(conn,key):
     return fields
 
 
+def require_movie_qa(movie, digest):
+    path = Path(movie).parent / 'qa_report.json'
+    if not path.is_file():
+        raise V43Error('QA report missing; generate the preview and keep qa_report.json beside the MP4')
+    qa = read(path)
+    checks = qa.get('checks', {})
+    expected = {'media', 'duration', 'resolution', 'audio', 'captions_ass', 'captions_srt',
+                'numbers', 'cards', 'frames'}
+    if (qa.get('mp4_sha256') != digest or qa.get('status') not in ('pass', 'warn')
+            or set(checks) != expected
+            or any(not isinstance(row, dict) or row.get('status') not in ('pass', 'warn')
+                   for row in checks.values())):
+        raise V43Error('QA did not pass for this exact MP4')
+
+
 def adopt_preview(receipt_path,reviewed=False,replace=False):
     """Register an existing V4.2 render. Muse owns the review decision."""
     if reviewed:raise V43Error('Local review decisions are disabled; use the Muse review page')
@@ -163,6 +178,7 @@ def adopt_preview(receipt_path,reviewed=False,replace=False):
     if folder.resolve()!=receipt_path.parent or hashlib.sha256(script.encode('utf-8')).hexdigest()!=receipt.get('narration_sha256'):
         raise V43Error('Receipt narration mismatch')
     movie,digest=validate_movie(PROJECT / receipt['mp4_path'])
+    require_movie_qa(movie, digest)
     conn=db_open()
     try:
         conn.execute('BEGIN IMMEDIATE')
@@ -359,6 +375,9 @@ def run_weekly(dry_run=False):
                     finally:
                         if previous is None:os.environ.pop('AZURE_SPEECH_KEY',None)
                         else:os.environ['AZURE_SPEECH_KEY']=previous
+            except getattr(mod, 'PreviewQAError', ()) as exc:
+                complete(conn,key,False,type(exc).__name__)
+                return report('QA_FAILED',event_key=key,reason=str(exc),qa_report=artifact_path(exc.report_path))
             except getattr(mod, 'ProviderCommandError', ()) as exc:
                 complete(conn,key,False,type(exc).__name__)
                 return report('RENDER_FAILED',event_key=key,reason=str(exc))
@@ -464,8 +483,9 @@ def main():
             result=run_weekly(args.cmd=='dry-run')
             if args.cmd=='weekly':
                 import autorender_review
-                autorender_review.finish(result)
-            if result['stage'] in ('RENDER_FAILED','OUTPUT_INVALID'):return 2
+                if result['stage'] != 'QA_FAILED':
+                    autorender_review.finish(result)
+            if result['stage'] in ('QA_FAILED','RENDER_FAILED','OUTPUT_INVALID'):return 2
         elif args.cmd=='retry':reset(args.event_key)
         elif args.cmd=='adopt-preview':
             result=adopt_preview(args.receipt,args.reviewed,args.replace)

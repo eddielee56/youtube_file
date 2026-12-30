@@ -166,6 +166,7 @@ class CleanPreview(unittest.TestCase):
         narration = '\n'.join(scene['narration'] for scene in self.scenes)
         (self.source / 'narration.txt').write_text(narration, encoding='utf-8-sig')
         (self.source / 'captions.ass').write_bytes(b'approved captions')
+        (self.source / 'captions.srt').write_bytes(b'approved SRT')
         self.timings = [{'start': index, 'end': index + 1} for index in range(6)]
         renderer.save(self.source / 'timeline.json', {'scenes': self.timings})
         self.receipt_path = self.root / 'render_receipt.json'
@@ -181,7 +182,8 @@ class CleanPreview(unittest.TestCase):
         self.v21.restyle_captions.side_effect = AssertionError('Clean preview must copy original captions')
         self.v21.make_video.side_effect = self.make_video
 
-    def make_video(self, options, work, timings, *, demo, demo_voice):
+    def make_video(self, options, work, timings, *, demo, demo_voice, quality_check):
+        self.assertTrue(callable(quality_check))
         self.assertFalse(demo)
         self.assertFalse(demo_voice)
         self.assertFalse(options['approved_for_publication'])
@@ -447,6 +449,7 @@ class DigitalApproval(unittest.TestCase):
     def test_command_failure_is_reported_without_key_lookup(self):
         self.install_record()
         mock_renderer = Mock()
+        mock_renderer.PreviewQAError = renderer.PreviewQAError
         mock_renderer.ProviderCommandError = renderer.ProviderCommandError
         mock_renderer.render.side_effect = renderer.ProviderCommandError(
             'AUTORENDER_TTS_CMD exited with code 7')
@@ -461,6 +464,21 @@ class DigitalApproval(unittest.TestCase):
         self.assertEqual(report['stage'], 'RENDER_FAILED')
         self.assertEqual(report['reason'], 'AUTORENDER_TTS_CMD exited with code 7')
         self.assertEqual(scheduler.read(scheduler.OUTPUT / 'last_weekly_render.json'), report)
+
+    def test_failed_qa_is_reported_and_does_not_register_video(self):
+        self.install_record()
+        path = self.directory / 'qa_report.json'
+        mock_renderer = Mock(PreviewQAError=renderer.PreviewQAError)
+        mock_renderer.render.side_effect = renderer.PreviewQAError(path, 'duration: too long')
+        loader = scheduler.load_mod.side_effect
+        with patch.object(scheduler, 'load_mod', side_effect=lambda path, name:
+                          mock_renderer if path == scheduler.V42 else loader(path, name)), patch.object(
+                scheduler, 'secret', return_value='fixture'), patch.object(scheduler, 'save_preview') as register:
+            result = scheduler.run_weekly()
+        self.assertEqual(result['stage'], 'QA_FAILED')
+        self.assertEqual(result['reason'], 'duration: too long')
+        self.assertEqual(result['qa_report'], str(path))
+        register.assert_not_called()
 
     def test_missing_or_changed_draft_approval_waits(self):
         scheduler.write_json(self.weekly, dict(self.previous, selected_event_key=self.item['event_key'],
@@ -483,6 +501,7 @@ class PreviewRegistration(unittest.TestCase):
         self.stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
         self.stack.enter_context(patch.object(scheduler, 'STATE', self.root / 'state.sqlite3'))
         self.stack.enter_context(patch.object(scheduler, 'OUTPUT', self.root / 'out'))
+        self.stack.enter_context(patch.object(scheduler, 'require_movie_qa'))
         self.review_record = self.stack.enter_context(patch.object(review, 'read_review', return_value=None))
         self.key = 'test|hotel'
         self.approval = self.root / 'approved.json'

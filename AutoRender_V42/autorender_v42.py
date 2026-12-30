@@ -18,6 +18,7 @@ PROJECT=HERE.parent
 REVIEW_MOD=PROJECT/'AutoRender_V39'/'autorender_v39.py'
 RENDER_MOD=PROJECT/'AutoRender_V21'/'autorender_v21_preview.py'
 OUTPUT=HERE/'output'
+QA_MOD=HERE/'autorender_qa.py'
 MODEL='gemini-3.5-flash'
 BRIDGE_FIELDS=('hook','benefit_lead','eligibility_lead','deadline_lead','caveat_lead','outro')
 FALLBACK={
@@ -321,6 +322,25 @@ def file_sha256(path):
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
+class PreviewQAError(StopV42):
+    def __init__(self, path, reason):
+        super().__init__(reason)
+        self.report_path = path
+
+
+def quality_gate(work, out, facts, mapped):
+    qa = module('v42_preview_qa', QA_MOD)
+    report = out / 'qa_report.json'
+
+    def verify(movie, card_error):
+        try:
+            qa.check_movie(movie, work, report, facts, mapped, card_error)
+        except qa.QAFailed as exc:
+            raise PreviewQAError(report, exc.reason) from None
+
+    return verify
+
+
 def render_clean(v21, options, mapped, facts, folder, revision, music_metadata):
     receipt_path = folder / 'render_receipt.json'
     previous = read(receipt_path)
@@ -366,11 +386,12 @@ def render_clean(v21, options, mapped, facts, folder, revision, music_metadata):
     # Stage all working files away from the approved preview, even in the same revision.
     with tempfile.TemporaryDirectory(prefix='clean-', dir=out) as stage:
         work = Path(stage)
-        for name in ('narration.wav', 'captions.ass'):
+        for name in ('narration.wav', 'captions.ass', 'captions.srt'):
             shutil.copy2(source / name, work / name)
         if file_sha256(work / 'narration.wav') != previous['audio_sha256']:
             raise StopV42('Existing voice audio changed while staging')
-        movie = v21.make_video(options, work, timings, demo=False, demo_voice=False)
+        movie = v21.make_video(options, work, timings, demo=False, demo_voice=False,
+                               quality_check=quality_gate(work, out, facts, mapped))
         updated = dict(previous, clean=True, mp4_path=artifact_path(destination), mp4_sha256=file_sha256(movie),
                        render_revision=render_revision, reused_voice=True, voice_source=artifact_path(source),
                        created_at=dt.datetime.now(dt.timezone.utc).isoformat())
@@ -453,7 +474,8 @@ def render(input_path,reuse_voice=False,revision=None,*,clean=False):
             timings=v21.voice(x,out,items,script,demo_voice=True)
         except v21.TTSCommandError as exc:
             raise ProviderCommandError(str(exc)) from None
-    movie=v21.make_video(x,out,timings,True,demo_voice=True)
+    movie=v21.make_video(x,out,timings,True,demo_voice=True,
+                         quality_check=quality_gate(out, out, facts, mapped))
     save(folder/'render_receipt.json',{'event_key':facts['event_key'],'snapshot_sha256':canonical_sha(facts),
         'preview_only':True,'publication_approved':False,'auto_upload':False,
         'narration_sha256':hashlib.sha256(script.encode('utf8')).hexdigest(),'mp4_path':artifact_path(movie),
