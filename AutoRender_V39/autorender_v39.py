@@ -194,7 +194,7 @@ def prepare(path, weekly_match=False):
                                     'Verify offer is still live before publishing',
                                     'Approve YouTube publishing separately'],
               'draft_sha256':hashlib.sha256(json.dumps(draft,ensure_ascii=False,sort_keys=True).encode()).hexdigest(),
-              'preview_input':str(out/'preview_offer.json')}
+              'preview_input':(out/'preview_offer.json').relative_to(PARENT).as_posix()}
     write(out/'review_manifest.json',manifest)
     print('PREPARED:',out/'preview_offer.json')
     print('NARRATION:',out/'narration_draft.txt')

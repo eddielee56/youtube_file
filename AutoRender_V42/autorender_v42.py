@@ -222,7 +222,9 @@ def draft(input_path,model=MODEL,mode='gemini',key=None,*,bridges_path=None):
         bridges=validate_bridges(read(bridges_path))
         generator='MANUAL_REVIEWED_BRIDGES'
     elif mode=='gemini':
-        key=key or os.environ.get('GEMINI_API_KEY','').strip() or getpass.getpass('Gemini API key (hidden): ')
+        key=key or os.environ.get('GEMINI_API_KEY','').strip()
+        if not key and sys.stdin.isatty():
+            key=getpass.getpass('Gemini API key (hidden): ').strip()
         if not key:raise StopV42('Missing Gemini API key')
         bridges,substitutions=generate_bridges(facts,model,key)
         generator='GEMINI_WITH_LOCAL_FALLBACK' if substitutions else 'GEMINI_REVIEW_REQUIRED'
@@ -230,7 +232,7 @@ def draft(input_path,model=MODEL,mode='gemini',key=None,*,bridges_path=None):
     scenes=compose(facts,bridges)
     out=OUTPUT/facts['slug']
     snapshot_hash=canonical_sha(facts)
-    storyboard={'version':'4.2','event_key':facts['event_key'],'input_path':str(inp),
+    storyboard={'version':'4.2','event_key':facts['event_key'],'input_path':artifact_path(inp),
                 'snapshot_sha256':snapshot_hash,'generator':generator,'model':model if bridges_path is None and mode=='gemini' else None,
                 'publication_approved':False,'requires_editorial_review':True,
                 'bridge_style_version':2,'substitutions':substitutions,'scenes':scenes}
@@ -274,6 +276,11 @@ def require_preview_approval(event_key, digest):
         sys.path.remove(review_dir)
 
 
+def artifact_path(path):
+    path = Path(path).resolve()
+    return path.relative_to(PROJECT).as_posix() if path.is_relative_to(PROJECT) else str(path)
+
+
 def file_sha256(path):
     with path.open('rb') as stream:
         return hashlib.file_digest(stream, 'sha256').hexdigest()
@@ -288,7 +295,7 @@ def render_clean(v21, options, mapped, facts, folder, revision, music_metadata):
             or previous.get('auto_upload') is not False):
         raise StopV42('Clean rendering requires an internal preview render receipt')
 
-    preview = Path(previous['mp4_path']).resolve()
+    preview = (PROJECT / previous['mp4_path']).resolve()
     source = preview.parent
     audio = source / 'narration.wav'
     script = '\n'.join(scene['narration'] for scene in mapped)
@@ -329,8 +336,8 @@ def render_clean(v21, options, mapped, facts, folder, revision, music_metadata):
         if file_sha256(work / 'narration.wav') != previous['audio_sha256']:
             raise StopV42('Existing voice audio changed while staging')
         movie = v21.make_video(options, work, timings, demo=False, demo_voice=False)
-        updated = dict(previous, clean=True, mp4_path=str(destination), mp4_sha256=file_sha256(movie),
-                       render_revision=render_revision, reused_voice=True, voice_source=str(source),
+        updated = dict(previous, clean=True, mp4_path=artifact_path(destination), mp4_sha256=file_sha256(movie),
+                       render_revision=render_revision, reused_voice=True, voice_source=artifact_path(source),
                        created_at=dt.datetime.now(dt.timezone.utc).isoformat())
         if read(receipt_path) != previous:
             raise StopV42('Preview receipt changed while rendering')
@@ -386,7 +393,7 @@ def render(input_path,reuse_voice=False,revision=None,*,clean=False):
         out.mkdir(parents=True,exist_ok=True)
     if reuse_voice:
         previous=read(folder/'render_receipt.json')
-        source=Path(previous['voice_source']) if previous.get('clean') else Path(previous['mp4_path']).parent
+        source=PROJECT / previous['voice_source'] if previous.get('clean') else (PROJECT / previous['mp4_path']).parent
         source_narration=(source/'narration.txt').read_text(encoding='utf-8-sig')
     # Recheck the string actually used for voice is the one the AI generated and approved facts supplied.
     items,script=v21.prepare(x,out)
@@ -411,7 +418,7 @@ def render(input_path,reuse_voice=False,revision=None,*,clean=False):
     movie=v21.make_video(x,out,timings,True,demo_voice=True)
     save(folder/'render_receipt.json',{'event_key':facts['event_key'],'snapshot_sha256':canonical_sha(facts),
         'preview_only':True,'publication_approved':False,'auto_upload':False,
-        'narration_sha256':hashlib.sha256(script.encode('utf8')).hexdigest(),'mp4_path':str(movie),
+        'narration_sha256':hashlib.sha256(script.encode('utf8')).hexdigest(),'mp4_path':artifact_path(movie),
         'audio_sha256':hashlib.sha256((out/'narration.wav').read_bytes()).hexdigest(),
         'render_revision':revision,'reused_voice':reuse_voice,
         'background_music':music_metadata,

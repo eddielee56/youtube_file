@@ -15,7 +15,7 @@ class SubtitleLayout(unittest.TestCase):
             root=Path(directory)
             renderer.ass_subs([{'start':1.2,'end':3.4,'text':'測試字幕長度超過十六個中文字就必須自動分成兩行'}],root)
             text=(root/'captions.ass').read_text(encoding='utf-8-sig')
-            self.assertIn(renderer.CAPTION_STYLE,text)
+            self.assertIn(renderer.caption_style(),text)
             self.assertIn('0,2,38,38,218,1',text)
             self.assertIn('\\N',text)
             self.assertIn('0:00:01.20,0:00:03.40',text)
@@ -32,7 +32,7 @@ class SubtitleLayout(unittest.TestCase):
             old_lines=[line for line in original.splitlines() if line.startswith('Dialogue:')]
             new_lines=[line for line in revised.splitlines() if line.startswith('Dialogue:')]
             self.assertEqual(old_lines,new_lines)
-            self.assertIn(renderer.CAPTION_STYLE,revised)
+            self.assertIn(renderer.caption_style(),revised)
 
     def test_duplicate_or_missing_style_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -40,7 +40,7 @@ class SubtitleLayout(unittest.TestCase):
             (root/'missing.ass').write_text('[Events]',encoding='utf-8')
             with self.assertRaises(ValueError):
                 renderer.restyle_captions(root/'missing.ass',root/'new.ass')
-            (root/'duplicate.ass').write_text(renderer.CAPTION_STYLE+'\n'+renderer.CAPTION_STYLE,encoding='utf-8')
+            (root/'duplicate.ass').write_text(renderer.caption_style()+'\n'+renderer.caption_style(),encoding='utf-8')
             with self.assertRaises(ValueError):
                 renderer.restyle_captions(root/'duplicate.ass',root/'new.ass')
 

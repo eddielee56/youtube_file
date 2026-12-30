@@ -114,12 +114,17 @@ def validate_movie(path):
     return movie,file_sha(movie)
 
 
+def artifact_path(path):
+    path = Path(path).resolve()
+    return path.relative_to(PROJECT).as_posix() if path.is_relative_to(PROJECT) else str(path)
+
+
 def save_preview(conn,key,movie,digest,receipt,reviewed=False):
     if reviewed:raise V43Error('Local review decisions are disabled; use the Muse review page')
     conn.execute('INSERT INTO previews VALUES(?,?,?,?,?,?) ON CONFLICT(event_key) DO UPDATE SET '
                  'mp4=excluded.mp4,mp4_sha256=excluded.mp4_sha256,receipt=excluded.receipt, '
                  'review_status=excluded.review_status,reviewed_at=NULL',
-                 (key,str(movie),digest,str(receipt),'PENDING',None))
+                 (key,artifact_path(movie),digest,artifact_path(receipt),'PENDING',None))
 
 
 def preview_fields(conn,key):
@@ -157,7 +162,7 @@ def adopt_preview(receipt_path,reviewed=False,replace=False):
     script='\n'.join(scene['narration'] for scene in scenes)
     if folder.resolve()!=receipt_path.parent or hashlib.sha256(script.encode('utf-8')).hexdigest()!=receipt.get('narration_sha256'):
         raise V43Error('Receipt narration mismatch')
-    movie,digest=validate_movie(receipt['mp4_path'])
+    movie,digest=validate_movie(PROJECT / receipt['mp4_path'])
     conn=db_open()
     try:
         conn.execute('BEGIN IMMEDIATE')
@@ -283,9 +288,16 @@ def report(stage,**kwargs):
     print('REPORT:',OUTPUT/'last_weekly_render.json')
     return data
 
+SECRET_VARIABLES = {'azure': 'AZURE_SPEECH_KEY', 'gemini': 'GEMINI_API_KEY'}
+
+
 def secret(name):
     # PowerShell decrypts DPAPI under same signed-in Windows account; do not log values.
-    if os.name!='nt':raise V43Error('DPAPI requires Windows')
+    variable = SECRET_VARIABLES[name]
+    value = os.environ.get(variable, '').strip()
+    if value:
+        return value
+    if os.name!='nt':raise V43Error(f'Missing environment variable: {variable}')
     if not SECRET_SCRIPT.is_file():raise V43Error('Secret helper missing')
     p=subprocess.run(['powershell.exe','-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',str(SECRET_SCRIPT),'-Name',name],stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=20,check=False)
     if p.returncode!=0:raise V43Error('Cannot unlock '+name+' for current Windows user; sign in and check DPAPI setup')
@@ -308,7 +320,7 @@ def run_weekly(dry_run=False):
             fields=preview_fields(conn,key)
             if fields:
                 try:
-                    movie,digest=validate_movie(fields['mp4'])
+                    movie,digest=validate_movie(PROJECT / fields['mp4'])
                     if digest!=fields['mp4_sha256']:raise V43Error('MP4 content changed')
                 except (V43Error,OSError,ValueError,subprocess.SubprocessError):
                     return report('OUTPUT_INVALID',event_key=key,reason='Registered MP4 missing, changed or unreadable')
@@ -325,8 +337,12 @@ def run_weekly(dry_run=False):
             if digital_key:
                 switch_weekly_topic(key, read(path))
             # Keep all real API keys in process memory only; never write credentials to artifacts.
-            gem=secret('gemini')
-            az=secret('azure')
+            try:
+                gem=secret('gemini')
+                az=secret('azure')
+            except V43Error as exc:
+                complete(conn,key,False,type(exc).__name__)
+                return report('RENDER_FAILED',event_key=key,reason=str(exc))
             mod=load_mod(V42,'renderer_v42_weekly')
             mod.draft(path,model=MODEL,mode='gemini',key=gem)
             previous=os.environ.get('AZURE_SPEECH_KEY')
@@ -362,7 +378,14 @@ def reset(key):
 
 def status():
     print('V4.3 companion scheduler (separate from existing V3.8 tasks)')
-    for name,p in [('V3.8 weekly',WEEKLY),('V3.9 validation',V39),('V4.2 renderer',V42),('Secret setup',SECRET_SCRIPT)]:print(name,'OK' if p.is_file() else 'MISSING')
+    for name,p in [('V3.8 weekly',WEEKLY),('V3.9 validation',V39),('V4.2 renderer',V42)]:print(name,'OK' if p.is_file() else 'MISSING')
+    for variable in SECRET_VARIABLES.values():
+        if os.environ.get(variable, '').strip():
+            print(variable, 'SET')
+        elif os.name == 'nt' and SECRET_SCRIPT.is_file():
+            print(variable, 'DPAPI fallback available')
+        else:
+            print(variable, 'MISSING')
     key,reason=selected_event();print('Weekly selection:',key if key else reason)
     if key:
         p,r=approved_for_key(key);print('Human preview approval:',p.name if p else r)

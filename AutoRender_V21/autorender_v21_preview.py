@@ -11,6 +11,7 @@ No unattended publishing and no implicit claim that offers are current.
 from __future__ import annotations
 import argparse, datetime as dt, getpass, json, math, os, re, shutil, subprocess, sys, textwrap, wave
 from pathlib import Path
+from functools import lru_cache
 from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parent
@@ -27,7 +28,6 @@ SCENE_PALETTES = (
 )
 VALID_TYPES={'credit_card':'信用卡優惠','transfer_bonus':'點數轉點加成','award_flight':'機票哩程兌換','hotel_to_airline':'飯店點數與航空哩程','loyalty_program':'航空會籍'}
 CAPTION_TOP,CAPTION_BOTTOM,CAPTION_MARGIN_V=658,752,218
-CAPTION_STYLE=f'Style: Main,Microsoft JhengHei,26,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,1,0,0,0,100,100,0,0,1,3,0,2,38,38,{CAPTION_MARGIN_V},1'
 CAPTION_OVERRIDE=r'{\alpha&H00&\1a&H00&\2a&H00&\3a&H00&\4a&H00&}'
 CAPTION_TOKEN = re.compile(
     r'Reward[ \t]+Points|Asia[ \t]+Miles|(?:\d{2,4}年)?\d{1,2}月\d{1,2}日'
@@ -122,18 +122,48 @@ def prepare(x,d):
     (d/'storyboard.json').write_text(json.dumps({'schema_version':1,'type':x['type'],'source_url':x['source_url'],'checked_at':x['checked_at'],'scenes':s},ensure_ascii=False,indent=2),encoding='utf-8')
     return s,narration
 
-def font(size, bold=False):
-    candidates=[]
-    if os.name=='nt':
-        win=Path(os.environ.get('WINDIR','C:/Windows'))/'Fonts'
-        candidates += [win/('msjhbd.ttc' if bold else 'msjh.ttc'),win/'msyhbd.ttc',win/'msyh.ttc']
+@lru_cache(maxsize=2)
+def font_source(bold):
+    candidates = []
+    if os.name == 'nt':
+        windows = Path(os.environ.get('WINDIR', 'C:/Windows')) / 'Fonts'
+        candidates.append((windows / ('msjhbd.ttc' if bold else 'msjh.ttc'), 0))
+    if shutil.which('fc-match'):
+        style = 'Bold' if bold else 'Regular'
+        for family in ('Microsoft JhengHei', 'Noto Sans TC', 'Noto Sans CJK TC'):
+            result = subprocess.run(
+                ['fc-match', '-f', '%{file}\n%{index}\n%{family}', f'{family}:style={style}'],
+                capture_output=True, text=True, encoding='utf-8', check=False,
+            )
+            fields = result.stdout.splitlines()
+            if len(fields) == 3 and family in fields[2].split(','):
+                candidates.append((Path(fields[0]), int(fields[1])))
+    filename = 'NotoSansCJK-Bold.ttc' if bold else 'NotoSansCJK-Regular.ttc'
+    if os.name == 'nt':
+        candidates.append((windows / filename, 3))
+        candidates.append((windows / ('NotoSansTC-Bold.otf' if bold else 'NotoSansTC-Regular.otf'), 0))
     else:
-        candidates += [Path('/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc'),Path('/usr/share/fonts/opentype/noto/NotoSerifCJK-Bold.ttc'),Path('/usr/share/fonts/truetype/arphic/uming.ttc')]
-    for p in candidates:
-        try:
-            if p.is_file():return ImageFont.truetype(str(p),size)
-        except OSError:pass
-    raise RuntimeError('找不到繁體中文字型，請確認 Windows 已安裝微軟正黑體。')
+        candidates.append((Path('/usr/share/fonts/opentype/noto') / filename, 3))
+    for path, index in candidates:
+        if path.is_file():
+            try:
+                return path, index, ImageFont.truetype(str(path), 26, index=index).getname()[0]
+            except OSError:
+                continue
+    raise RuntimeError('找不到繁體中文字型，請安裝微軟正黑體或 Noto Sans TC/CJK。')
+
+
+def font(size, bold=False):
+    path, index, _ = font_source(bold)
+    return ImageFont.truetype(str(path), size, index=index)
+
+
+def caption_style():
+    family = os.environ.get('AUTORENDER_ASS_FONT', '').strip() or font_source(True)[2]
+    if any(char in family for char in ',\r\n'):
+        raise ValueError('Invalid AUTORENDER_ASS_FONT')
+    return f'Style: Main,{family},26,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,1,0,0,0,100,100,0,0,1,3,0,2,38,38,{CAPTION_MARGIN_V},1'
+
 
 def lines_fit(draw, text, ft, maxw, maxlines=6, preserve_spaces=False):
     lines = []
@@ -282,7 +312,7 @@ def caption_fragments(text, limit=26):
 
 
 def ass_subs(cues, d):
-    head=f'''[Script Info]\nScriptType: v4.00+\nPlayResX: 540\nPlayResY: 960\nWrapStyle: 2\nScaledBorderAndShadow: yes\n[V4+ Styles]\nFormat: Name,Fontname,Fontsize,PrimaryColour,SecondaryColour,OutlineColour,BackColour,Bold,Italic,Underline,StrikeOut,ScaleX,ScaleY,Spacing,Angle,BorderStyle,Outline,Shadow,Alignment,MarginL,MarginR,MarginV,Encoding\n{CAPTION_STYLE}\n[Events]\nFormat: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text\n'''
+    head=f'''[Script Info]\nScriptType: v4.00+\nPlayResX: 540\nPlayResY: 960\nWrapStyle: 2\nScaledBorderAndShadow: yes\n[V4+ Styles]\nFormat: Name,Fontname,Fontsize,PrimaryColour,SecondaryColour,OutlineColour,BackColour,Bold,Italic,Underline,StrikeOut,ScaleX,ScaleY,Spacing,Angle,BorderStyle,Outline,Shadow,Alignment,MarginL,MarginR,MarginV,Encoding\n{caption_style()}\n[Events]\nFormat: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text\n'''
     events=[]
     for c in cues:
         t=c['text'].replace('{','（').replace('}','）').replace('\\','／')
@@ -294,7 +324,7 @@ def ass_subs(cues, d):
 
 def restyle_captions(source,destination):
     text=Path(source).read_text(encoding='utf-8-sig')
-    text,count=re.subn(r'^Style: Main,[^\r\n]*',CAPTION_STYLE,text,flags=re.MULTILINE)
+    text,count=re.subn(r'^Style: Main,[^\r\n]*',lambda _: caption_style(),text,flags=re.MULTILINE)
     if count!=1:raise ValueError('字幕缺少唯一 Main 樣式，停止重用')
     lines=[]
     for line in text.splitlines():
@@ -418,10 +448,12 @@ def make_video(x,d,scene_timing,demo, demo_voice=False):
 
 def voice(x,d,s,script, demo_voice=False):
     if not demo_voice: check_publishable(x)
-    import azure.cognitiveservices.speech as speechsdk
-    key=os.environ.get('AZURE_SPEECH_KEY') or getpass.getpass('輸入 Azure Speech API Key（輸入不顯示）：').strip()
+    key=os.environ.get('AZURE_SPEECH_KEY', '').strip()
+    if not key and sys.stdin.isatty():
+        key=getpass.getpass('輸入 Azure Speech API Key（輸入不顯示）：').strip()
     if not key:raise ValueError('未提供 Azure Key')
-    cfg=speechsdk.SpeechConfig(subscription=key,region='eastasia')
+    import azure.cognitiveservices.speech as speechsdk
+    cfg=speechsdk.SpeechConfig(subscription=key,region=os.environ.get('AZURE_SPEECH_REGION') or 'eastasia')
     cfg.speech_synthesis_voice_name='zh-TW-HsiaoChenNeural'
     cfg.set_speech_synthesis_output_format(speechsdk.SpeechSynthesisOutputFormat.Riff24Khz16BitMonoPcm)
     syn=speechsdk.SpeechSynthesizer(speech_config=cfg,audio_config=None)
@@ -431,7 +463,7 @@ def voice(x,d,s,script, demo_voice=False):
     syn.synthesis_word_boundary.connect(boundary)
     result=syn.speak_text_async(script).get()
     if result.reason!=speechsdk.ResultReason.SynthesizingAudioCompleted:
-        raise RuntimeError('Azure 配音失敗：'+str(getattr(result,'cancellation_details','unknown')))
+        raise RuntimeError('Azure 配音失敗；請檢查區域、憑證與服務狀態。')
     data=bytes(result.audio_data)
     if data[:4]!=b'RIFF':raise RuntimeError('Azure 未回傳有效 WAV')
     (d/'narration.wav').write_bytes(data)
